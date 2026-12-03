@@ -118,6 +118,11 @@ export default function Footer() {
                 Request a Quote
               </Link>
             </li>
+            <li>
+              <Link href="/vendor-registration" className="hover:text-white">
+                Vendor Registration
+              </Link>
+            </li>
           </ul>
         </div>
       </div>
