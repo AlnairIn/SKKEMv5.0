@@ -15,7 +15,7 @@ import {
 } from "@/lib/vendor-registration";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const FALLBACK = `We could not submit your registration right now. Please try again later or contact ${VENDOR_CONTACT_EMAIL}.`;
 const DUPLICATE = `A vendor with this CR number is already registered. Please check the CR number or contact ${VENDOR_CONTACT_EMAIL}.`;
@@ -104,10 +104,11 @@ export async function POST(req: Request) {
 
   const company = pick(body.company, companyKeys);
   if (company.Website && !/^https?:\/\//i.test(company.Website)) {
-  company.Website = `https://${company.Website}`;
+    company.Website = `https://${company.Website}`;
   }
   const contacts = rows(body.contacts, contactKeys);
-  const topCustomers = rows(body.topCustomers, customerKeys).map((r, i) => ({ ...r, Rank: r.Rank || String(i + 1) }));
+  // Rank is ignored when deciding whether a row is empty; it is assigned afterwards (1, 2, 3...) to the rows that remain.
+  const topCustomers = rows(body.topCustomers, customerKeys.filter((k) => k !== "Rank")).map((r, i) => ({ Rank: String(i + 1), ...r }));
   const evaluation = pick(body.evaluation, evaluationKeys);
   for (const k of internalEvaluationKeys) evaluation[k] = ""; // internal columns are never taken from the public form
   if (evaluation.BankIBAN) evaluation.BankIBAN = evaluation.BankIBAN.replace(/\s+/g, "").toUpperCase();
@@ -136,7 +137,7 @@ export async function POST(req: Request) {
   }
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  const timer = setTimeout(() => ctrl.abort(), 55_000);
   let res: Response;
   try {
     res = await fetch(url, {
@@ -154,7 +155,16 @@ export async function POST(req: Request) {
   }
 
   if (res.status === 200 || res.status === 202) {
-    return NextResponse.json({ success: true, message: "Registration submitted successfully." });
+    // If the flow's Response action returns JSON with a SubmissionID, pass it on so the vendor can quote it.
+    let SubmissionID = "";
+    try {
+      const j = JSON.parse(await res.text());
+      const v = j?.SubmissionID ?? j?.submissionId;
+      if (typeof v === "string" || typeof v === "number") SubmissionID = String(v).slice(0, 100);
+    } catch {
+      /* empty or non-JSON body (e.g. a plain 202) */
+    }
+    return NextResponse.json({ success: true, message: "Registration submitted successfully.", ...(SubmissionID ? { SubmissionID } : {}) });
   }
 
   if (res.status === 409 || res.status === 400) {

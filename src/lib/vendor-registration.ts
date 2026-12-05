@@ -85,7 +85,7 @@ export const evaluationGroups: EvalGroup[] = [
       { key: "Service_SafetyManual", label: "Safety manual", kind: "yesno", ref: true },
       { key: "Service_SafetyPolicy", label: "Safety policy", kind: "yesno", ref: true },
       { key: "Service_SafetyTraining", label: "Safety training programme", kind: "yesno", ref: true },
-      { key: "Service_HSEOfficer", label: "Dedicated HSE officer", kind: "yesno", ref: false, companion: { key: "Service_HSEOfficer_Ref", placeholder: "If yes, how many?" }  },
+      { key: "Service_HSEOfficer", label: "Dedicated HSE officer", kind: "yesno", ref: false, companion: { key: "Service_HSEOfficer_Ref", placeholder: "If yes, how many persons?" }  },
     ],
   },
   {
@@ -96,7 +96,7 @@ export const evaluationGroups: EvalGroup[] = [
       { key: "Equip_ISO45001", label: "ISO 45001 certified", kind: "yesno", ref: true },
       { key: "Equip_HandlingManual", label: "Equipment handling manual", kind: "yesno", ref: true },
       { key: "Equip_SafetyStandard", label: "Equipment safety standard", kind: "yesno", ref: true },
-      { key: "Equip_ServiceCenter", label: "Service centre", kind: "yesno", ref: false, companion: { key: "Equip_ServiceCenter_Ref", placeholder: "If yes, please provide details" } },
+      { key: "Equip_ServiceCenter", label: "Service centre", kind: "yesno", ref: false, companion: { key: "Equip_ServiceCenter_Ref", placeholder: "If yes, please enter contact number" } },
       { key: "Equip_ServiceCenter_Loc", label: "Service centre location", kind: "text" },
     ],
   },
@@ -105,12 +105,9 @@ export const evaluationGroups: EvalGroup[] = [
     title: "Quality & management systems",
     fields: [
       { key: "Mgmt_ISO9001", label: "ISO 9001 certified", kind: "yesno", ref: true },
-      { key: "Mgmt_ISO17020", label: "ISO/IEC 17020 accredited", kind: "yesno", ref: true },
-      { key: "Mgmt_ISO14001", label: "ISO 14001 certified", kind: "yesno", ref: true },
       { key: "Mgmt_QualityManual", label: "Quality manual", kind: "yesno", ref: true },
-      { key: "Mgmt_OtherCertManual", label: "Other certification: manual", kind: "yesno", ref: true },
       { key: "Mgmt_QualityPolicy", label: "Quality policy", kind: "yesno", ref: true },
-      { key: "Mgmt_OtherCertPolicy", label: "Other certification: policy", kind: "yesno", ref: true },
+      { key: "Mgmt_OtherCertPolicy", label: "Other certification", kind: "yesno", ref: true },
       { key: "Mgmt_SOP", label: "Standard operating procedures", kind: "yesno", ref: true },
     ],
   },
@@ -118,7 +115,7 @@ export const evaluationGroups: EvalGroup[] = [
     id: "local-content",
     title: "Local content",
     fields: [
-      { key: "LocalContent_Cert", label: "Local content certificate", kind: "yesno", ref: true },
+      { key: "LocalContent_Cert", label: "Local content certificate", kind: "yesno", ref: false, companion: { key: "LocalContent_Cert_Ref", placeholder: "If yes, certificate validity period" } },
       { key: "LocalContent_Pct", label: "Local content percentage", kind: "text", hint: "e.g. 55" },
     ],
   },
@@ -159,7 +156,7 @@ export const documentSlots = [
   { key: "NationalAddress", label: "National Address", multiple: false },
   { key: "IBAN", label: "Bank IBAN Certificate", multiple: false },
   { key: "ISO", label: "ISO certificates", multiple: true },
-  { key: "Other", label: "Other supporting documents", multiple: true },
+  { key: "Other", label: "Company Profile & Other supporting documents", multiple: true },
 ] as const;
 
 export const documentKeys: string[] = documentSlots.map((d) => d.key);
