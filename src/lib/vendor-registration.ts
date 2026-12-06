@@ -56,10 +56,30 @@ export type EvalField = {
   kind: "text" | "textarea" | "yesno";
   /** yesno only: adds a companion `${key}_Ref` text field (certificate / document reference). */
   ref?: boolean;
-  /** yesno only: adds a companion text field with its own key (e.g. a vendor ID). */
-  companion?: { key: string; placeholder: string };
+  /** adds a second input on the same row, stored under its own key (e.g. a vendor ID, or a certificate expiry date). */
+  companion?: { key: string; placeholder: string; type?: "text" | "date"; label?: string };
   hint?: string;
+  /** mandatory in the wizard and enforced by the API. */
+  required?: boolean;
 };
+
+/** Certificate + percentage + expiry date triples (Local content, Saudization). */
+export const certificatePairs = [
+  { cert: "LocalContent_Cert", pct: "LocalContent_Pct", expiry: "LocalContent_Cert_Ref", label: "Local content" },
+  { cert: "Saudization_Cert", pct: "Saudization_Pct", expiry: "Saudization_Cert_Ref", label: "Saudization" },
+] as const;
+
+/** Line one: certificate dropdown. Line two: percentage + certificate expiry date. */
+const certificateFields = (p: (typeof certificatePairs)[number]): EvalField[] => [
+  { key: p.cert, label: `${p.label} certificate`, kind: "yesno" },
+  {
+    key: p.pct,
+    label: `${p.label} percentage`,
+    kind: "text",
+    hint: "e.g. 55",
+    companion: { key: p.expiry, type: "date", placeholder: "Expiry date", label: `${p.label} certificate expiry date` },
+  },
+];
 
 export type EvalGroup = { id: string; title: string; description?: string; fields: EvalField[] };
 
@@ -114,22 +134,25 @@ export const evaluationGroups: EvalGroup[] = [
   {
     id: "local-content",
     title: "Local content",
-    fields: [
-      { key: "LocalContent_Cert", label: "Local content certificate", kind: "yesno", ref: false, companion: { key: "LocalContent_Cert_Ref", placeholder: "If yes, certificate validity period" } },
-      { key: "LocalContent_Pct", label: "Local content percentage", kind: "text", hint: "e.g. 55" },
-    ],
+    fields: certificateFields(certificatePairs[0]),
+  },
+  {
+    id: "saudization",
+    title: "Saudization",
+    fields: certificateFields(certificatePairs[1]),
   },
   {
     id: "commercial",
     title: "Commercial & banking",
+    description: "All fields are required except the IBAN.",
     fields: [
-      { key: "PaymentTerms", label: "Payment terms", kind: "text", hint: "e.g. Net 60 days" },
-      { key: "BenName", label: "Beneficiary name", kind: "text" },
-      { key: "BankName", label: "Bank name", kind: "text" },
+      { key: "PaymentTerms", label: "Payment terms", kind: "text", hint: "e.g. Net 60 days", required: true },
+      { key: "BenName", label: "Beneficiary name", kind: "text", required: true },
+      { key: "BankName", label: "Bank name", kind: "text", required: true },
       { key: "BankIBAN", label: "IBAN", kind: "text", hint: "e.g. SA00 0000 0000 0000 0000 0000" },
-      { key: "BankAcc", label: "Account number", kind: "text" },
-      { key: "BankSwiftCode", label: "SWIFT code", kind: "text" },
-      { key: "BankAdd", label: "Bank address", kind: "textarea" },
+      { key: "BankAcc", label: "Account number", kind: "text", required: true },
+      { key: "BankSwiftCode", label: "SWIFT code", kind: "text", required: true },
+      { key: "BankAdd", label: "Bank address", kind: "textarea", required: true },
     ],
   },
   {
@@ -144,22 +167,26 @@ export const evaluationKeys: string[] = evaluationGroups.flatMap((g) =>
   g.fields.flatMap((f) => [f.key, ...(f.ref ? [`${f.key}_Ref`] : []), ...(f.companion ? [f.companion.key] : [])]),
 );
 
+/** Evaluation keys that must be filled in (enforced by the wizard and by the API). */
+export const requiredEvaluationKeys: string[] = evaluationGroups.flatMap((g) => g.fields.filter((f) => f.required).map((f) => f.key));
+
 /** Internal SharePoint columns: always sent empty, never taken from the public form. */
 export const internalEvaluationKeys = ["ReviewNotes"] as const;
 
-export const VENDOR_CONTACT_EMAIL = "info@saudikkem.com";
+export const VENDOR_CONTACT_EMAIL = "Procurement@saudikkem.com";
 
 /** Supporting documents (uploaded with the form, sent to Power Automate as base64 in `documents`). */
 export const documentSlots = [
-  { key: "CR", label: "Commercial Registration (CR) certificate", multiple: false },
-  { key: "VAT", label: "VAT certificate", multiple: false },
-  { key: "NationalAddress", label: "National Address", multiple: false },
-  { key: "IBAN", label: "Bank IBAN Certificate", multiple: false },
-  { key: "ISO", label: "ISO certificates", multiple: true },
-  { key: "Other", label: "Company Profile & Other supporting documents", multiple: true },
+  { key: "CR", label: "Commercial Registration (CR) certificate", multiple: false, required: true },
+  { key: "VAT", label: "VAT certificate", multiple: false, required: true },
+  { key: "NationalAddress", label: "National Address", multiple: false, required: true },
+  { key: "IBAN", label: "Bank IBAN Certificate", multiple: false, required: true },
+  { key: "ISO", label: "ISO certificates", multiple: true, required: false },
+  { key: "Other", label: "Company Profile & Other supporting documents", multiple: true, required: false },
 ] as const;
 
 export const documentKeys: string[] = documentSlots.map((d) => d.key);
+export const requiredDocumentKeys: string[] = documentSlots.filter((d) => d.required).map((d) => d.key);
 export const ALLOWED_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"] as const;
 export const MAX_FILE_BYTES = 3 * 1024 * 1024; // per file
 export const MAX_TOTAL_BYTES = 4 * 1024 * 1024; // all files together (hosting request limit is ~4.5-6 MB incl. base64)

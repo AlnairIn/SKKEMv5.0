@@ -6,12 +6,16 @@ import {
   MAX_TOTAL_BYTES,
   VENDOR_CONTACT_EMAIL,
   type VendorDocument,
+  certificatePairs,
   companyKeys,
   contactKeys,
   customerKeys,
+  documentSlots,
   evaluationKeys,
   internalEvaluationKeys,
   requiredCompanyKeys,
+  requiredDocumentKeys,
+  requiredEvaluationKeys,
 } from "@/lib/vendor-registration";
 
 export const runtime = "nodejs";
@@ -116,6 +120,13 @@ export async function POST(req: Request) {
   for (const k of requiredCompanyKeys) {
     if (!company[k]) return fail(400, "Please complete all required fields.", k);
   }
+  for (const k of requiredEvaluationKeys) {
+    if (!evaluation[k]) return fail(400, "Please complete all required fields.", k);
+  }
+  for (const p of certificatePairs) {
+    const d = evaluation[p.expiry];
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail(400, "Please enter a valid certificate expiry date.", p.expiry);
+  }
   if (!EMAIL_RE.test(company.CompanyEmail)) {
     return fail(400, "Please enter a valid company email address.", "CompanyEmail");
   }
@@ -129,6 +140,13 @@ export async function POST(req: Request) {
 
   const docs = documentsFrom(body.documents);
   if (!docs.ok) return fail(400, docs.message, "documents");
+  for (const slot of requiredDocumentKeys) {
+    // the slot is the file-name prefix, e.g. "CR_certificate.pdf"
+    if (!docs.list.some((d) => d.fileName.startsWith(`${slot}_`))) {
+      const label = documentSlots.find((x) => x.key === slot)?.label ?? slot;
+      return fail(400, `Please attach the required document: ${label}.`, "documents");
+    }
+  }
 
   const url = process.env.POWER_AUTOMATE_VENDOR_WEBHOOK_URL;
   if (!url) {

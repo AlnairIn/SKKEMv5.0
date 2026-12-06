@@ -22,6 +22,7 @@ import {
   MAX_TOTAL_BYTES,
   VENDOR_CONTACT_EMAIL,
   businessTypes,
+  certificatePairs,
   companyKeys,
   contactKeys,
   documentSlots,
@@ -45,7 +46,7 @@ const STEPS = [
   { title: "Contact details", short: "Contacts" },
   { title: "Top 5 customers", short: "Customers" },
   { title: "Approvals, HSE & quality", short: "Evaluation" },
-  { title: "Local content, banking & sign-off", short: "Banking" },
+  { title: "Local content, Saudization, banking & sign-off", short: "Banking" },
   { title: "Supporting documents & review", short: "Documents" },
 ] as const;
 
@@ -97,6 +98,10 @@ const BLANK_JSON = JSON.stringify(stripIds(blankValues()));
 
 const fieldKeysOf = (f: EvalField) => [f.key, ...(f.ref ? [`${f.key}_Ref`] : []), ...(f.companion ? [f.companion.key] : [])];
 const yesNoKeys = new Set(evaluationGroups.flatMap((g2) => g2.fields.filter((f) => f.kind === "yesno").map((f) => f.key)));
+/** Evaluation keys that hold a date (certificate expiry dates). */
+const dateKeys = new Set(evaluationGroups.flatMap((grp) => grp.fields.flatMap((f) => (f.companion?.type === "date" ? [f.companion.key] : []))));
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const todayIso = () => new Date().toISOString().slice(0, 10);
 const groupsForStep = (step: 4 | 5) => evaluationGroups.filter((grp) => (step === 4) === STEP4_GROUPS.has(grp.id));
 const stepOfEvalKey = (key: string): 4 | 5 | undefined => {
   for (const grp of evaluationGroups) if (grp.fields.some((f) => fieldKeysOf(f).includes(key))) return STEP4_GROUPS.has(grp.id) ? 4 : 5;
@@ -129,7 +134,7 @@ function toBase64(file: File): Promise<string> {
 /* Validation (per step)                                               */
 /* ------------------------------------------------------------------ */
 
-function validateStep(step: number, v: FormValues): Dict {
+function validateStep(step: number, v: FormValues, files: Record<string, File[]>): Dict {
   const err: Dict = {};
   const year = new Date().getFullYear();
 
@@ -188,20 +193,36 @@ function validateStep(step: number, v: FormValues): Dict {
     if (sum > 100) err.customers = `The percentages add up to ${Math.round(sum * 10) / 10}%. They should not exceed 100%.`;
   }
 
-  if (step === 5) {
+  if (step === 4 || step === 5) {
     const e = v.evaluation;
-    const iban = g(e, "BankIBAN").trim();
-    if (iban && !IBAN_RE.test(normIban(iban))) err.ev_BankIBAN = "Check the IBAN. It starts with the country code, e.g. SA followed by digits.";
-    const pct = g(e, "LocalContent_Pct").trim();
-    if (pct && (!isPlainNumber(pct) || Number(pct) > 100)) err.ev_LocalContent_Pct = "Enter a number from 0 to 100, without the % sign";
+    for (const grp of groupsForStep(step)) {
+      for (const f of grp.fields) if (f.required && !g(e, f.key).trim()) err[`ev_${f.key}`] = REQUIRED_MSG;
+    }
+    if (step === 5) {
+      const iban = g(e, "BankIBAN").trim(); // optional, but must be well-formed when given
+      if (iban && !IBAN_RE.test(normIban(iban))) err.ev_BankIBAN = "Check the IBAN. It starts with the country code, e.g. SA followed by digits.";
+      for (const p of certificatePairs) {
+        const pct = g(e, p.pct).trim();
+        if (pct && (!isPlainNumber(pct) || Number(pct) > 100)) err[`ev_${p.pct}`] = "Enter a number from 0 to 100, without the % sign";
+        const d = g(e, p.expiry).trim();
+        if (d && !ISO_DATE_RE.test(d)) err[`ev_${p.expiry}`] = "Enter a valid date";
+        else if (!d && g(e, p.cert) === "Yes") err[`ev_${p.expiry}`] = `Enter the expiry date of the ${p.label} certificate`;
+      }
+    }
+  }
+
+  if (step === 6) {
+    for (const slot of documentSlots) {
+      if (slot.required && !(files[slot.key] ?? []).length) err[`doc_${slot.key}`] = `${slot.label} is required`;
+    }
   }
 
   return err;
 }
 
-const firstInvalidStep = (v: FormValues) => {
-  for (let s = 1; s <= 5; s++) {
-    const e = validateStep(s, v);
+const firstInvalidStep = (v: FormValues, files: Record<string, File[]>) => {
+  for (let s = 1; s <= TOTAL_STEPS; s++) {
+    const e = validateStep(s, v, files);
     if (Object.keys(e).length) return { step: s, errors: e };
   }
   return null;
@@ -249,6 +270,7 @@ function loadDraft(): RestoredDraft | null {
       if (DRAFT_SKIP_KEYS.includes(k)) continue;
       let val = str(de[k]);
       if (yesNoKeys.has(k) && !["", "Yes", "No"].includes(val)) val = ""; // field type changed since the draft was saved
+      if (dateKeys.has(k) && val && !ISO_DATE_RE.test(val)) val = ""; // e.g. this key used to hold free text
       evaluation[k] = val;
     }
 
@@ -370,6 +392,8 @@ function TextField({
 
 function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation: Dict; onChange: (key: string, value: string) => void; errors: Dict }) {
   const err = errors[`ev_${f.key}`];
+  const star = f.required ? <span className="text-red-600"> *</span> : null;
+
   if (f.kind === "yesno") {
     const second = f.ref
       ? { name: `${f.key}_Ref`, placeholder: "Certificate / document ref. & validity" }
@@ -378,7 +402,10 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
         : null;
     return (
       <div className="grid items-end gap-3 border-t border-slate-100 pt-4 first:border-0 first:pt-0 sm:grid-cols-[1fr_8rem_1fr]">
-        <span className={labelCls}>{f.label}</span>
+        <span className={labelCls}>
+          {f.label}
+          {star}
+        </span>
         <label className="sr-only" htmlFor={`f-ev_${f.key}`}>
           {f.label}
         </label>
@@ -407,14 +434,84 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
       </div>
     );
   }
+
   const cls = `input mt-1 ${err ? invalidCls : ""}`;
+  const errP = (id: string, msg?: string) =>
+    msg ? (
+      <p id={`e-${id}`} className="mt-1 text-xs font-medium text-red-600">
+        {msg}
+      </p>
+    ) : null;
+
+  // Line with a second input (percentage + expiry date)
+  if (f.companion && f.kind === "text") {
+    const c = f.companion;
+    const cErr = errors[`ev_${c.key}`];
+    const dateVal = g(evaluation, c.key);
+    const isDate = c.type === "date";
+    return (
+      <div className="grid gap-3 border-t border-slate-100 pt-4 first:border-0 first:pt-0 sm:grid-cols-[1fr_8rem_1fr] sm:items-start">
+        <label htmlFor={`f-ev_${f.key}`} className={`${labelCls} sm:pt-2.5`}>
+          {f.label}
+          {star}
+        </label>
+        <div>
+          <input
+            id={`f-ev_${f.key}`}
+            value={g(evaluation, f.key)}
+            onChange={(e) => onChange(f.key, e.target.value)}
+            maxLength={500}
+            placeholder={f.hint}
+            inputMode="decimal"
+            aria-invalid={err ? true : undefined}
+            aria-describedby={err ? `e-ev_${f.key}` : undefined}
+            className={`input ${err ? invalidCls : ""}`}
+          />
+          {errP(`ev_${f.key}`, err)}
+        </div>
+        <div>
+          <input
+            id={`f-ev_${c.key}`}
+            type={isDate ? "date" : "text"}
+            value={dateVal}
+            onChange={(e) => onChange(c.key, e.target.value)}
+            maxLength={isDate ? 10 : 500}
+            placeholder={c.placeholder}
+            aria-label={c.label ?? c.placeholder}
+            aria-invalid={cErr ? true : undefined}
+            aria-describedby={`h-ev_${c.key}`}
+            className={`input ${cErr ? invalidCls : ""}`}
+          />
+          {cErr ? (
+            errP(`ev_${c.key}`, cErr)
+          ) : (
+            <p id={`h-ev_${c.key}`} className={`mt-1 text-xs ${isDate && dateVal && dateVal < todayIso() ? "font-medium text-amber-700" : "text-slate-500"}`}>
+              {isDate && dateVal && dateVal < todayIso() ? "This date has passed. Please check it." : (c.label ?? c.placeholder)}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="border-t border-slate-100 pt-4 first:border-0 first:pt-0">
       <label htmlFor={`f-ev_${f.key}`} className={`${labelCls} block`}>
         {f.label}
+        {star}
       </label>
       {f.kind === "textarea" ? (
-        <textarea id={`f-ev_${f.key}`} value={g(evaluation, f.key)} onChange={(e) => onChange(f.key, e.target.value)} rows={3} maxLength={2000} placeholder={f.hint} className={cls} />
+        <textarea
+          id={`f-ev_${f.key}`}
+          value={g(evaluation, f.key)}
+          onChange={(e) => onChange(f.key, e.target.value)}
+          rows={3}
+          maxLength={2000}
+          placeholder={f.hint}
+          aria-invalid={err ? true : undefined}
+          aria-describedby={err ? `e-ev_${f.key}` : undefined}
+          className={cls}
+        />
       ) : (
         <input
           id={`f-ev_${f.key}`}
@@ -427,11 +524,7 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
           className={cls}
         />
       )}
-      {err && (
-        <p id={`e-ev_${f.key}`} className="mt-1 text-xs font-medium text-red-600">
-          {err}
-        </p>
-      )}
+      {errP(`ev_${f.key}`, err)}
     </div>
   );
 }
@@ -607,7 +700,7 @@ export default function VendorRegistrationForm() {
   };
 
   function next() {
-    const e = validateStep(step, values);
+    const e = validateStep(step, values, files);
     if (Object.keys(e).length) return showErrors(e);
     goTo(step + 1);
   }
@@ -630,6 +723,7 @@ export default function VendorRegistrationForm() {
     if (all.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES)
       return setFileError(`Total upload size must stay under ${MAX_TOTAL_BYTES / 1024 / 1024} MB. Please compress or remove files.`);
     setFileError("");
+    clearError(`doc_${slotKey}`);
     setFiles(nextFiles);
   }
   const removeFile = (slotKey: string, i: number) => {
@@ -657,7 +751,7 @@ export default function VendorRegistrationForm() {
   /* ---- submit ---- */
   async function submit() {
     // Re-check every step: the vendor may have jumped around or edited an earlier step.
-    const bad = firstInvalidStep(values);
+    const bad = firstInvalidStep(values, files);
     if (bad) {
       setStep(bad.step);
       return showErrors(bad.errors);
@@ -993,7 +1087,7 @@ export default function VendorRegistrationForm() {
         <Section
           n={step}
           title={STEPS[step - 1]?.title ?? ""}
-          description={step === 4 ? "Select Yes or No and give a certificate or document reference and validity where you have one." : "Complete the local content, payment and banking details, then sign off."}
+          description={step === 4 ? "Select Yes or No and give a certificate or document reference and validity where you have one." : "Complete the local content, Saudization, payment and banking details, then sign off. Fields marked * are required."}
           headingRef={headingRef}
         >
           <div className="space-y-8">
@@ -1015,7 +1109,7 @@ export default function VendorRegistrationForm() {
       {/* ---------------- Step 6 ---------------- */}
       {step === 6 && (
         <>
-          <Section n={6} title={STEPS[5].title} description={`PDF, JPG or PNG. Up to ${MAX_FILE_BYTES / 1024 / 1024} MB per file and ${MAX_TOTAL_BYTES / 1024 / 1024} MB in total.`} headingRef={headingRef}>
+          <Section n={6} title={STEPS[5].title} description={`PDF, JPG or PNG. Up to ${MAX_FILE_BYTES / 1024 / 1024} MB per file and ${MAX_TOTAL_BYTES / 1024 / 1024} MB in total. Documents marked * are required.`} headingRef={headingRef}>
             {restored && restored.fileNames.length > 0 && attached.length === 0 && (
               <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Please attach your files again: {restored.fileNames.join(", ")}</p>
             )}
@@ -1024,11 +1118,15 @@ export default function VendorRegistrationForm() {
                 const list = files[slot.key] ?? [];
                 return (
                   <div key={slot.key} className="rounded-lg border border-slate-200 p-4">
-                    <p className={labelCls}>{slot.label}</p>
-                    <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 px-3 py-4 text-sm font-medium text-brand-700 transition-colors hover:border-brand-400 hover:bg-brand-50 focus-within:outline focus-within:outline-2 focus-within:outline-brand-400">
+                    <p className={labelCls}>
+                      {slot.label}
+                      {slot.required && <span className="text-red-600"> *</span>}
+                    </p>
+                    <label className={`mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed px-3 py-4 ${errors[`doc_${slot.key}`] ? "border-red-500 bg-red-50" : "border-slate-300"} text-sm font-medium text-brand-700 transition-colors hover:border-brand-400 hover:bg-brand-50 focus-within:outline focus-within:outline-2 focus-within:outline-brand-400`}>
                       <UploadCloud size={18} aria-hidden />
                       {list.length && !slot.multiple ? "Replace file" : slot.multiple ? "Choose files" : "Choose file"}
                       <input
+                        id={`f-doc_${slot.key}`}
                         type="file"
                         multiple={slot.multiple}
                         accept=".pdf,.jpg,.jpeg,.png"
@@ -1039,6 +1137,7 @@ export default function VendorRegistrationForm() {
                         }}
                       />
                     </label>
+                    {errors[`doc_${slot.key}`] && <p className="mt-2 text-xs font-medium text-red-600">{errors[`doc_${slot.key}`]}</p>}
                     {list.length > 0 && (
                       <ul className="mt-3 space-y-1.5">
                         {list.map((f, i) => (
@@ -1097,7 +1196,13 @@ export default function VendorRegistrationForm() {
                 <p>SABIC approved: {g(values.evaluation, "ApprovedBySabic") || "-"}</p>
               </ReviewBlock>
               <ReviewBlock title="Local content & banking" step={5} onEdit={goTo}>
-                <p>Local content: {g(values.evaluation, "LocalContent_Pct") ? `${g(values.evaluation, "LocalContent_Pct")}%` : "-"}</p>
+                {certificatePairs.map((p) => (
+                  <p key={p.cert}>
+                    {p.label}: {g(values.evaluation, p.cert) || "-"}
+                    {g(values.evaluation, p.pct) ? `, ${g(values.evaluation, p.pct)}%` : ""}
+                    {g(values.evaluation, p.expiry) ? `, expires ${g(values.evaluation, p.expiry)}` : ""}
+                  </p>
+                ))}
                 <p>Payment terms: {g(values.evaluation, "PaymentTerms") || "-"}</p>
                 <p>Bank: {g(values.evaluation, "BankName") || "-"}</p>
                 <p>IBAN: {g(values.evaluation, "BankIBAN") ? maskIban(g(values.evaluation, "BankIBAN")) : "-"}</p>
@@ -1111,7 +1216,9 @@ export default function VendorRegistrationForm() {
                     return (
                       <li key={s.key} className="flex justify-between gap-3">
                         <span>{s.label}</span>
-                        <span className={n ? "font-medium text-brand-700" : "text-amber-700"}>{n ? `${n} attached` : "Not attached"}</span>
+                        <span className={n ? "font-medium text-brand-700" : s.required ? "font-medium text-red-600" : "text-slate-500"}>
+                          {n ? `${n} attached` : s.required ? "Required: not attached" : "Not attached"}
+                        </span>
                       </li>
                     );
                   })}
