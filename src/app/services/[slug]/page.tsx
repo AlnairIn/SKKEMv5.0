@@ -4,16 +4,19 @@ import { notFound } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
 import ServiceCard from "@/components/services/ServiceCard";
 import ServiceIcon from "@/components/services/ServiceIcon";
-import { getService, rfpHref, services } from "@/lib/services";
+import { rfpHref, services as allServices } from "@/lib/services";
+import { servicesFor } from "@/lib/localized";
+import { getLocale } from "@/i18n/server";
+import { servicePages } from "@/i18n/dict/servicePages";
 import { siteConfig } from "@/lib/site";
 
 export function generateStaticParams() {
-  return services.map((s) => ({ slug: s.slug }));
+  return allServices.map((s) => ({ slug: s.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const service = getService(slug);
+  const service = servicesFor(await getLocale()).find((s) => s.slug === slug);
   if (!service) return {};
   return {
     title: service.name,
@@ -24,7 +27,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function ServicePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const service = getService(slug);
+  const locale = await getLocale();
+  const t = servicePages[locale];
+  const services = servicesFor(locale);
+  const service = services.find((s) => s.slug === slug);
   if (!service) notFound();
 
   const related = services.filter((s) => s.slug !== service.slug).slice(0, 3);
@@ -44,9 +50,9 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
     <>
       <section className="bg-navy-900 py-14 text-white sm:py-20">
         <div className="container-x">
-          <nav aria-label="Breadcrumb" className="text-sm text-slate-400">
+          <nav aria-label={t.breadcrumbAria} className="text-sm text-slate-400">
             <Link href="/services" className="hover:text-white">
-              Services
+              {t.eyebrow}
             </Link>{" "}
             / {service.shortName}
           </nav>
@@ -60,11 +66,11 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
               <div className="mt-8 flex flex-wrap gap-3">
                 {service.rfpLabel && (
                   <Link href={rfpHref(service.slug)} className="btn-primary">
-                    {service.rfpLabel} <ArrowRight size={16} aria-hidden />
+                    {service.rfpLabel} <ArrowRight size={16} className="rtl:-scale-x-100" aria-hidden />
                   </Link>
                 )}
                 <Link href="/services" className="btn-outline">
-                  All services
+                  {t.allServices}
                 </Link>
               </div>
             </div>
@@ -75,12 +81,12 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
       <div className="container-x grid gap-12 py-16 lg:grid-cols-12">
         <div className="space-y-12 lg:col-span-8">
           <section>
-            <h2 className="text-2xl font-semibold text-navy-800">Overview</h2>
+            <h2 className="text-2xl font-semibold text-navy-800">{t.overview}</h2>
             <p className="mt-3 leading-relaxed text-slate-500">{service.summary}</p>
           </section>
 
           <section>
-            <h2 className="text-2xl font-semibold text-navy-800">Key capabilities</h2>
+            <h2 className="text-2xl font-semibold text-navy-800">{t.capabilities}</h2>
             <ul className="mt-4 grid gap-3 sm:grid-cols-2">
               {service.features.map((f) => (
                 <li key={f} className="card flex gap-3 p-4 text-sm text-slate-700">
@@ -93,7 +99,7 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
 
           {service.subServices ? (
             <section>
-              <h2 className="text-2xl font-semibold text-navy-800">Services included</h2>
+              <h2 className="text-2xl font-semibold text-navy-800">{t.included}</h2>
               <div className="mt-4 grid gap-4 md:grid-cols-2">
                 {service.subServices.map((sub) => (
                   <div key={sub.name} className="card flex flex-col p-6">
@@ -113,7 +119,7 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
             </section>
           ) : (
             <section>
-              <h2 className="text-2xl font-semibold text-navy-800">Services included</h2>
+              <h2 className="text-2xl font-semibold text-navy-800">{t.included}</h2>
               <ul className="mt-4 flex flex-wrap gap-2">
                 {service.includes.map((i) => (
                   <li key={i} className="rounded-full border border-slate-200 bg-slate-50 px-4 py-1.5 text-sm font-medium text-navy-700">
@@ -125,8 +131,8 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
           )}
 
           <section>
-            <h2 className="text-2xl font-semibold text-navy-800">Typical applications</h2>
-            <ul className="mt-4 list-disc space-y-2 pl-5 text-slate-500">
+            <h2 className="text-2xl font-semibold text-navy-800">{t.applications}</h2>
+            <ul className="mt-4 list-disc space-y-2 ps-5 text-slate-500">
               {service.applications.map((a) => (
                 <li key={a}>{a}</li>
               ))}
@@ -137,7 +143,7 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
         <aside className="space-y-6 lg:col-span-4">
           {service.standards.length > 0 && (
           <div className="card p-6">
-            <h2 className="text-lg font-semibold text-navy-800">Codes &amp; standards</h2>
+            <h2 className="text-lg font-semibold text-navy-800">{t.standards}</h2>
             <ul className="mt-3 space-y-2 text-sm text-slate-500">
               {service.standards.map((s) => (
                 <li key={s} className="flex gap-2">
@@ -149,7 +155,7 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
           </div>
           )}
           <div className="card p-6">
-            <h2 className="text-lg font-semibold text-navy-800">Industries served</h2>
+            <h2 className="text-lg font-semibold text-navy-800">{t.industries}</h2>
             <ul className="mt-3 flex flex-wrap gap-2">
               {service.industries.map((i) => (
                 <li key={i} className="rounded bg-navy-50 px-2.5 py-1 text-sm font-medium text-navy-700">
@@ -160,8 +166,8 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
           </div>
           {service.rfpLabel && (
             <div className="rounded-xl bg-navy-900 p-6 text-white">
-              <h2 className="text-lg font-semibold">Ready to discuss your scope?</h2>
-              <p className="mt-2 text-sm text-slate-300">Send us your RFP or requirements and we will respond with a proposal.</p>
+              <h2 className="text-lg font-semibold">{t.readyTitle}</h2>
+              <p className="mt-2 text-sm text-slate-300">{t.readyBody}</p>
               <Link href={rfpHref(service.slug)} className="btn-primary mt-5 w-full">
                 {service.rfpLabel}
               </Link>
@@ -172,7 +178,7 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
 
       <section className="border-t border-slate-200 bg-slate-50 py-16">
         <div className="container-x">
-          <h2 className="text-2xl font-semibold text-navy-800">Related services</h2>
+          <h2 className="text-2xl font-semibold text-navy-800">{t.related}</h2>
           <div className="mt-8 grid gap-6 md:grid-cols-3">
             {related.map((s) => (
               <ServiceCard key={s.slug} service={s} />

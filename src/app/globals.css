@@ -46,6 +46,26 @@
   }
 }
 
+/* ---- Arabic / RTL ---- */
+/* In Arabic the whole site uses IBM Plex Sans Arabic (it includes Latin glyphs for codes and brand names). */
+html[lang="ar"] {
+  --font-inter: var(--font-arabic);
+  --font-sora: var(--font-arabic);
+}
+/* Letter-spacing and forced uppercase break Arabic letter joining, so they are switched off. */
+html[lang="ar"] body *:not([data-keep-tracking]) {
+  letter-spacing: normal;
+}
+html[lang="ar"] .eyebrow {
+  text-transform: none;
+  letter-spacing: normal;
+}
+html[lang="ar"] .uppercase {
+  text-transform: none;
+}
+html[lang="ar"] body {
+  line-height: 1.75;
+}
 /* ---- Accessibility menu options (toggled on <html> by AccessibilityMenu) ---- */
 html.a11y-text-1 { font-size: 112.5%; }
 html.a11y-text-2 { font-size: 125%; }

@@ -3,6 +3,22 @@ import { NextResponse } from "next/server";
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+// User-facing error messages (the email sent to the company always stays English).
+const messages = {
+  en: {
+    invalid: "Invalid request.",
+    required: "Please complete all required fields with a valid email.",
+    notConfigured: "Inquiry service is not configured yet. Please email us directly.",
+    sendFailed: "Could not send your inquiry. Please try again.",
+  },
+  ar: {
+    invalid: "طلب غير صالح.",
+    required: "يرجى استكمال جميع الحقول المطلوبة وإدخال بريد إلكتروني صحيح.",
+    notConfigured: "خدمة الاستفسارات غير مهيأة بعد. يرجى مراسلتنا عبر البريد الإلكتروني مباشرة.",
+    sendFailed: "تعذر إرسال استفساركم. يرجى المحاولة مرة أخرى.",
+  },
+} as const;
+
 const labels: Record<string, string> = {
   rfp: "RFP / tender",
   demo: "Demo request",
@@ -78,8 +94,9 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    return NextResponse.json({ error: messages.en.invalid }, { status: 400 });
   }
+  const m = messages[body.locale === "ar" ? "ar" : "en"];
 
   // Honeypot: bots fill the hidden field. Pretend success.
   if (typeof body.website === "string" && body.website.length > 0) {
@@ -93,7 +110,7 @@ export async function POST(req: Request) {
   const message = get("message");
 
   if (!name || !company || !message || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return NextResponse.json({ error: "Please complete all required fields with a valid email." }, { status: 400 });
+    return NextResponse.json({ error: m.required }, { status: 400 });
   }
 
   const { MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, RESEND_API_KEY } = process.env;
@@ -104,7 +121,7 @@ export async function POST(req: Request) {
     console.error(
       "Inquiry email is not configured: set INQUIRY_TO_EMAIL, INQUIRY_FROM_EMAIL and either MS_TENANT_ID / MS_CLIENT_ID / MS_CLIENT_SECRET or RESEND_API_KEY.",
     );
-    return NextResponse.json({ error: "Inquiry service is not configured yet. Please email us directly." }, { status: 503 });
+    return NextResponse.json({ error: m.notConfigured }, { status: 503 });
   }
 
   const type = labels[get("type")] ?? "Inquiry";
@@ -137,7 +154,7 @@ export async function POST(req: Request) {
     else await sendViaResend(mail, RESEND_API_KEY!);
   } catch (err) {
     console.error("Inquiry email failed:", err);
-    return NextResponse.json({ error: "Could not send your inquiry. Please try again." }, { status: 502 });
+    return NextResponse.json({ error: m.sendFailed }, { status: 502 });
   }
   return NextResponse.json({ ok: true });
 }
