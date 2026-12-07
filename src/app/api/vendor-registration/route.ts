@@ -25,6 +25,35 @@ const FALLBACK = `We could not submit your registration right now. Please try ag
 const DUPLICATE = `A vendor with this CR number is already registered. Please check the CR number or contact ${VENDOR_CONTACT_EMAIL}.`;
 const REJECTED = "Your registration could not be accepted. Please review the details and try again.";
 
+const AR = {
+  fallback: `تعذّر إرسال طلب التسجيل في الوقت الحالي. يرجى المحاولة لاحقاً أو التواصل عبر ${VENDOR_CONTACT_EMAIL}.`,
+  duplicate: `يوجد مورّد مسجَّل بهذا الرقم من السجل التجاري (CR). يرجى التحقق من الرقم أو التواصل عبر ${VENDOR_CONTACT_EMAIL}.`,
+  rejected: "تعذّر قبول طلب التسجيل. يرجى مراجعة البيانات والمحاولة مرة أخرى.",
+  invalid: "طلب غير صالح.",
+  submitted: "تم إرسال طلب التسجيل بنجاح.",
+  honeypot: "تم إرسال طلب التسجيل.",
+  required: "يرجى استكمال جميع الحقول المطلوبة.",
+  expiry: "يرجى إدخال تاريخ انتهاء صحيح للشهادة.",
+  companyEmail: "يرجى إدخال عنوان بريد إلكتروني صحيح للشركة.",
+  contactEmail: "يرجى التحقق من البريد الإلكتروني لكل جهة اتصال.",
+  iban: "يرجى التحقق من رقم الآيبان (IBAN). يجب أن يبدأ برمز الدولة، مثال: SA متبوعاً بأرقام.",
+  maxFiles: (n: number) => `يمكنكم رفع ${n} ملفات كحد أقصى.`,
+  badFile: "أحد الملفات المرفوعة غير صالح.",
+  notAllowed: (f: string) => `الملف "${f}" غير مسموح به. يُسمح بملفات PDF أو JPG أو PNG فقط.`,
+  unreadable: (f: string) => `تعذّرت قراءة الملف "${f}".`,
+  tooLarge: (f: string, mb: number) => `حجم الملف "${f}" يتجاوز ${mb} ميغابايت.`,
+  totalTooLarge: (mb: number) => `إجمالي حجم الملفات يتجاوز ${mb} ميغابايت. يرجى ضغط الملفات أو حذف بعضها.`,
+  docRequired: (l: string) => `يرجى إرفاق المستند المطلوب: ${l}.`,
+};
+const DOC_LABEL_AR: Record<string, string> = {
+  CR: "شهادة السجل التجاري (CR)",
+  VAT: "شهادة ضريبة القيمة المضافة (VAT)",
+  NationalAddress: "العنوان الوطني",
+  IBAN: "شهادة الآيبان البنكية (IBAN)",
+  ISO: "شهادات ISO",
+  Other: "الملف التعريفي للشركة ومستندات داعمة أخرى",
+};
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_LEN = 2000;
 const MAX_ROWS = 10;
@@ -49,9 +78,9 @@ function rows(src: unknown, keys: readonly string[]): Dict[] {
 }
 
 /** Validates uploaded documents; returns the clean list or an error message. */
-function documentsFrom(src: unknown): { ok: true; list: VendorDocument[] } | { ok: false; message: string } {
+function documentsFrom(src: unknown, ar: boolean): { ok: true; list: VendorDocument[] } | { ok: false; message: string } {
   if (!Array.isArray(src) || src.length === 0) return { ok: true, list: [] };
-  if (src.length > MAX_FILES) return { ok: false, message: `You can upload up to ${MAX_FILES} files.` };
+  if (src.length > MAX_FILES) return { ok: false, message: ar ? AR.maxFiles(MAX_FILES) : `You can upload up to ${MAX_FILES} files.` };
   let total = 0;
   const list: VendorDocument[] = [];
   for (const d of src) {
@@ -61,15 +90,15 @@ function documentsFrom(src: unknown): { ok: true; list: VendorDocument[] } | { o
     // Accept a data-URL prefix if one slipped through, but always forward the bare base64.
     const base64Content = (typeof o.base64Content === "string" ? o.base64Content : "").replace(/^data:[^,]*,/, "");
     const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-    if (!fileName || !base64Content) return { ok: false, message: "One of the uploaded files is invalid." };
+    if (!fileName || !base64Content) return { ok: false, message: ar ? AR.badFile : "One of the uploaded files is invalid." };
     if (!(ALLOWED_EXTENSIONS as readonly string[]).includes(ext)) {
-      return { ok: false, message: `"${fileName}" is not allowed. Upload PDF, JPG or PNG files only.` };
+      return { ok: false, message: ar ? AR.notAllowed(fileName) : `"${fileName}" is not allowed. Upload PDF, JPG or PNG files only.` };
     }
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64Content)) return { ok: false, message: `"${fileName}" could not be read.` };
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64Content)) return { ok: false, message: ar ? AR.unreadable(fileName) : `"${fileName}" could not be read.` };
     const bytes = Math.floor((base64Content.length * 3) / 4);
-    if (bytes > MAX_FILE_BYTES) return { ok: false, message: `"${fileName}" is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.` };
+    if (bytes > MAX_FILE_BYTES) return { ok: false, message: ar ? AR.tooLarge(fileName, MAX_FILE_BYTES / 1024 / 1024) : `"${fileName}" is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.` };
     total += bytes;
-    if (total > MAX_TOTAL_BYTES) return { ok: false, message: `Total upload size is over ${MAX_TOTAL_BYTES / 1024 / 1024} MB. Please compress or remove files.` };
+    if (total > MAX_TOTAL_BYTES) return { ok: false, message: ar ? AR.totalTooLarge(MAX_TOTAL_BYTES / 1024 / 1024) : `Total upload size is over ${MAX_TOTAL_BYTES / 1024 / 1024} MB. Please compress or remove files.` };
     list.push({ fileName, contentType, base64Content });
   }
   return { ok: true, list };
@@ -100,10 +129,12 @@ export async function POST(req: Request) {
   } catch {
     return fail(400, "Invalid request.");
   }
+  // `locale` only selects the language of user-facing messages; it is never forwarded to Power Automate.
+  const ar = body?.locale === "ar";
 
   // Honeypot: real visitors never fill this. Pretend success so bots learn nothing.
   if (typeof body.botcheck === "string" && body.botcheck.trim() !== "") {
-    return NextResponse.json({ success: true, message: "Registration submitted." });
+    return NextResponse.json({ success: true, message: ar ? AR.honeypot : "Registration submitted." });
   }
 
   const company = pick(body.company, companyKeys);
@@ -118,40 +149,40 @@ export async function POST(req: Request) {
   if (evaluation.BankIBAN) evaluation.BankIBAN = evaluation.BankIBAN.replace(/\s+/g, "").toUpperCase();
 
   for (const k of requiredCompanyKeys) {
-    if (!company[k]) return fail(400, "Please complete all required fields.", k);
+    if (!company[k]) return fail(400, ar ? AR.required : "Please complete all required fields.", k);
   }
   for (const k of requiredEvaluationKeys) {
-    if (!evaluation[k]) return fail(400, "Please complete all required fields.", k);
+    if (!evaluation[k]) return fail(400, ar ? AR.required : "Please complete all required fields.", k);
   }
   for (const p of certificatePairs) {
     const d = evaluation[p.expiry];
-    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail(400, "Please enter a valid certificate expiry date.", p.expiry);
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail(400, ar ? AR.expiry : "Please enter a valid certificate expiry date.", p.expiry);
   }
   if (!EMAIL_RE.test(company.CompanyEmail)) {
-    return fail(400, "Please enter a valid company email address.", "CompanyEmail");
+    return fail(400, ar ? AR.companyEmail : "Please enter a valid company email address.", "CompanyEmail");
   }
   if (contacts.some((c) => c.Email && !EMAIL_RE.test(c.Email))) {
-    return fail(400, "Please check the email address of each contact.");
+    return fail(400, ar ? AR.contactEmail : "Please check the email address of each contact.");
   }
 
   if (evaluation.BankIBAN && !/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(evaluation.BankIBAN)) {
-    return fail(400, "Please check the IBAN. It should start with the country code, e.g. SA followed by digits.", "BankIBAN");
+    return fail(400, ar ? AR.iban : "Please check the IBAN. It should start with the country code, e.g. SA followed by digits.", "BankIBAN");
   }
 
-  const docs = documentsFrom(body.documents);
+  const docs = documentsFrom(body.documents, ar);
   if (!docs.ok) return fail(400, docs.message, "documents");
   for (const slot of requiredDocumentKeys) {
     // the slot is the file-name prefix, e.g. "CR_certificate.pdf"
     if (!docs.list.some((d) => d.fileName.startsWith(`${slot}_`))) {
       const label = documentSlots.find((x) => x.key === slot)?.label ?? slot;
-      return fail(400, `Please attach the required document: ${label}.`, "documents");
+      return fail(400, ar ? AR.docRequired(DOC_LABEL_AR[slot] ?? label) : `Please attach the required document: ${label}.`, "documents");
     }
   }
 
   const url = process.env.POWER_AUTOMATE_VENDOR_WEBHOOK_URL;
   if (!url) {
     console.error("Vendor registration: POWER_AUTOMATE_VENDOR_WEBHOOK_URL is not set");
-    return fail(503, FALLBACK);
+    return fail(503, ar ? AR.fallback : FALLBACK);
   }
 
   const ctrl = new AbortController();
@@ -167,7 +198,7 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     console.error("Vendor registration: webhook request failed", err instanceof Error ? err.message : err);
-    return fail(502, FALLBACK);
+    return fail(502, ar ? AR.fallback : FALLBACK);
   } finally {
     clearTimeout(timer);
   }
@@ -182,15 +213,17 @@ export async function POST(req: Request) {
     } catch {
       /* empty or non-JSON body (e.g. a plain 202) */
     }
-    return NextResponse.json({ success: true, message: "Registration submitted successfully.", ...(SubmissionID ? { SubmissionID } : {}) });
+    return NextResponse.json({ success: true, message: ar ? AR.submitted : "Registration submitted successfully.", ...(SubmissionID ? { SubmissionID } : {}) });
   }
 
   if (res.status === 409 || res.status === 400) {
-    const msg = await flowMessage(res);
-    return fail(res.status, msg || (res.status === 409 ? DUPLICATE : REJECTED), "CRNumber");
+    // The flow's own message is English; Arabic callers get the Arabic standard text instead.
+    const msg = ar ? "" : await flowMessage(res);
+    const std = ar ? (res.status === 409 ? AR.duplicate : AR.rejected) : res.status === 409 ? DUPLICATE : REJECTED;
+    return fail(res.status, msg || std, "CRNumber");
   }
 
   // Log the status only (never the payload or URL: both contain private data).
   console.error("Vendor registration: unexpected webhook status", res.status);
-  return fail(502, FALLBACK);
+  return fail(502, ar ? AR.fallback : FALLBACK);
 }

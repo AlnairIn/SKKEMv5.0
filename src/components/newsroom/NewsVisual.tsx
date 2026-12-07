@@ -50,7 +50,7 @@ export default function NewsVisual({
           backgroundSize: "32px 32px",
         }}
       />
-      <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-brand-600/30 blur-3xl" />
+      <div className="absolute -end-10 -top-10 h-40 w-40 rounded-full bg-brand-600/30 blur-3xl" />
       <span className="relative grid h-16 w-16 place-items-center rounded-2xl border border-white/15 bg-white/5 text-brand-400">
         <Icon size={32} />
       </span>

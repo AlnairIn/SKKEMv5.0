@@ -6,11 +6,17 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowRight, ChevronDown, MapPin, Menu, Phone, X } from "lucide-react";
 import ServiceIcon from "@/components/services/ServiceIcon";
-import { productCategories } from "@/lib/products";
-import { services } from "@/lib/services";
+import type { Service } from "@/lib/services";
 import { navLinks, siteConfig } from "@/lib/site";
+import { useT } from "@/i18n/LocaleProvider";
+import LanguageSwitcher from "@/i18n/LanguageSwitcher";
+import { layoutDict } from "@/i18n/dict/layout";
 
-export default function Navbar() {
+export type NavService = { slug: string; icon: Service["icon"]; shortName: string; tagline: string };
+export type NavCategory = { slug: string; title: string; shortDescription: string };
+
+export default function Navbar({ services, categories: productCategories }: { services: NavService[]; categories: NavCategory[] }) {
+  const t = useT(layoutDict).nav;
   const [open, setOpen] = useState(false); // mobile menu
   const [mobileServices, setMobileServices] = useState(false);
   const [dropdown, setDropdown] = useState(false); // desktop services dropdown
@@ -83,11 +89,11 @@ export default function Navbar() {
         <div className="container-x flex h-9 items-center justify-between">
           <span className="flex items-center gap-2">
             <MapPin size={13} className="text-brand-400" aria-hidden />
-            {siteConfig.address}
+            {t.address}
           </span>
           <a href={siteConfig.phoneHref} className="flex items-center gap-2 font-medium hover:text-white">
             <Phone size={13} className="text-brand-400" aria-hidden />
-            <span className="text-slate-400">Call us:</span> {siteConfig.phone}
+            <span className="text-slate-400">{t.callUs}</span> <bdi dir="ltr">{siteConfig.phone}</bdi>
           </a>
         </div>
       </div>
@@ -98,20 +104,20 @@ export default function Navbar() {
         }`}
       >
         <div className="container-x flex h-[68px] items-center justify-between">
-          <Link href="/" className="flex items-center gap-3" aria-label="Saudi K-KEM home">
+          <Link href="/" className="flex items-center gap-3" aria-label={t.homeAria}>
             <Image src="/logo.png" alt="Saudi K-KEM" width={48} height={48} priority className="h-11 w-11 sm:h-12 sm:w-12" />
             <span className="leading-tight">
               <span className="block whitespace-nowrap font-display text-lg font-bold">
                 Saudi <span className="text-brand-400">K-KEM</span>
               </span>
               <span className="hidden whitespace-nowrap text-[10px] font-medium uppercase tracking-[0.16em] text-slate-400 min-[1400px]:block">
-                Inspection · Engineering · Maintenance
+                {t.tagline}
               </span>
             </span>
           </Link>
 
           {/* Desktop navigation */}
-          <nav aria-label="Primary" className="hidden items-center gap-0.5 xl:flex">
+          <nav aria-label={t.primaryAria} className="hidden items-center gap-0.5 xl:flex">
             <div
               ref={dropdownRef}
               className="relative"
@@ -125,12 +131,12 @@ export default function Navbar() {
                 onClick={() => setDropdown((v) => !v)}
                 className={`${linkClass(servicesActive)} inline-flex items-center gap-1`}
               >
-                Services
+                {t.services}
                 <ChevronDown size={14} className={`transition-transform ${dropdown ? "rotate-180" : ""}`} aria-hidden />
               </button>
 
               {dropdown && (
-                <div className="absolute left-0 top-full w-[26rem] pt-2">
+                <div className="absolute start-0 top-full w-[26rem] pt-2">
                   <div className="overflow-hidden rounded-xl border border-white/10 bg-navy-800 shadow-2xl shadow-black/40">
                     <ul className="p-2">
                       {services.map((s) => (
@@ -156,7 +162,7 @@ export default function Navbar() {
                       onClick={close}
                       className="flex items-center justify-between border-t border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-brand-300 hover:text-white"
                     >
-                      View all services <ArrowRight size={14} aria-hidden />
+                      {t.viewAllServices} <ArrowRight size={14} className="rtl:-scale-x-100" aria-hidden />
                     </Link>
                   </div>
                 </div>
@@ -164,7 +170,7 @@ export default function Navbar() {
             </div>
 
             <Link href="/solutions" className={linkClass(solutionsActive)}>
-              Solutions
+              {t.solutions}
             </Link>
 
             <div
@@ -180,12 +186,12 @@ export default function Navbar() {
                 onClick={() => setProductsDropdown((v) => !v)}
                 className={`${linkClass(productsActive)} inline-flex items-center gap-1`}
               >
-                Products
+                {t.products}
                 <ChevronDown size={14} className={`transition-transform ${productsDropdown ? "rotate-180" : ""}`} aria-hidden />
               </button>
 
               {productsDropdown && (
-                <div className="absolute left-0 top-full w-[24rem] pt-2">
+                <div className="absolute start-0 top-full w-[24rem] pt-2">
                   <div className="overflow-hidden rounded-xl border border-white/10 bg-navy-800 shadow-2xl shadow-black/40">
                     <ul className="p-2">
                       {productCategories.map((c) => (
@@ -202,7 +208,7 @@ export default function Navbar() {
                       onClick={close}
                       className="flex items-center justify-between border-t border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-brand-300 hover:text-white"
                     >
-                      View all products <ArrowRight size={14} aria-hidden />
+                      {t.viewAllProducts} <ArrowRight size={14} className="rtl:-scale-x-100" aria-hidden />
                     </Link>
                   </div>
                 </div>
@@ -211,20 +217,23 @@ export default function Navbar() {
 
             {otherLinks.map((l) => (
               <Link key={l.href} href={l.href} className={linkClass(pathname === l.href)}>
-                {l.label}
+                {t[l.href]}
               </Link>
             ))}
 
-            <Link href="/contact?type=rfp#quote" className="btn-primary ml-3 whitespace-nowrap !py-2">
-              Request a Quote
+            <LanguageSwitcher className="ms-2" />
+
+            <Link href="/contact?type=rfp#quote" className="btn-primary ms-3 whitespace-nowrap !py-2">
+              {t.quote}
             </Link>
           </nav>
 
           {/* Mobile: tap-to-call + menu button */}
           <div className="flex items-center gap-1 xl:hidden">
+            <LanguageSwitcher className="me-1" />
             <a
               href={siteConfig.phoneHref}
-              aria-label={`Call Saudi K-KEM on ${siteConfig.phone}`}
+              aria-label={t.callAria(siteConfig.phone)}
               className="rounded-md p-2 text-brand-300 hover:bg-white/5"
             >
               <Phone size={22} aria-hidden />
@@ -232,7 +241,7 @@ export default function Navbar() {
             <button
               type="button"
               className="rounded-md p-2"
-              aria-label={open ? "Close menu" : "Open menu"}
+              aria-label={open ? t.closeMenu : t.openMenu}
               aria-expanded={open}
               aria-controls="mobile-menu"
               onClick={() => setOpen((v) => !v)}
@@ -244,19 +253,19 @@ export default function Navbar() {
 
         {/* Mobile navigation */}
         {open && (
-          <nav id="mobile-menu" aria-label="Mobile" className="max-h-[calc(100vh-68px)] overflow-y-auto border-t border-white/10 bg-navy-900 xl:hidden">
+          <nav id="mobile-menu" aria-label={t.mobileAria} className="max-h-[calc(100vh-68px)] overflow-y-auto border-t border-white/10 bg-navy-900 xl:hidden">
             <div className="container-x flex flex-col py-3">
               <button
                 type="button"
                 aria-expanded={mobileServices}
                 onClick={() => setMobileServices((v) => !v)}
-                className="flex items-center justify-between rounded-md px-2 py-3 text-left font-medium hover:bg-white/5"
+                className="flex items-center justify-between rounded-md px-2 py-3 text-start font-medium hover:bg-white/5"
               >
-                Services
+                {t.services}
                 <ChevronDown size={18} className={`transition-transform ${mobileServices ? "rotate-180" : ""}`} aria-hidden />
               </button>
               {mobileServices && (
-                <ul className="mb-1 ml-2 border-l border-white/10 pl-3">
+                <ul className="mb-1 ms-2 border-s border-white/10 ps-3">
                   {services.map((s) => (
                     <li key={s.slug}>
                       <Link href={`/services/${s.slug}`} onClick={close} className="block rounded-md px-2 py-2.5 text-sm text-slate-300 hover:bg-white/5 hover:text-white">
@@ -266,27 +275,27 @@ export default function Navbar() {
                   ))}
                   <li>
                     <Link href="/services" onClick={close} className="block px-2 py-2.5 text-sm font-semibold text-brand-300">
-                      View all services
+                      {t.viewAllServices}
                     </Link>
                   </li>
                 </ul>
               )}
 
               <Link href="/solutions" onClick={close} className="rounded-md px-2 py-3 font-medium hover:bg-white/5">
-                Solutions
+                {t.solutions}
               </Link>
 
               <button
                 type="button"
                 aria-expanded={mobileProducts}
                 onClick={() => setMobileProducts((v) => !v)}
-                className="flex items-center justify-between rounded-md px-2 py-3 text-left font-medium hover:bg-white/5"
+                className="flex items-center justify-between rounded-md px-2 py-3 text-start font-medium hover:bg-white/5"
               >
-                Products
+                {t.products}
                 <ChevronDown size={18} className={`transition-transform ${mobileProducts ? "rotate-180" : ""}`} aria-hidden />
               </button>
               {mobileProducts && (
-                <ul className="mb-1 ml-2 border-l border-white/10 pl-3">
+                <ul className="mb-1 ms-2 border-s border-white/10 ps-3">
                   {productCategories.map((c) => (
                     <li key={c.slug}>
                       <Link href={`/products/${c.slug}`} onClick={close} className="block rounded-md px-2 py-2.5 text-sm text-slate-300 hover:bg-white/5 hover:text-white">
@@ -296,7 +305,7 @@ export default function Navbar() {
                   ))}
                   <li>
                     <Link href="/products" onClick={close} className="block px-2 py-2.5 text-sm font-semibold text-brand-300">
-                      View all products
+                      {t.viewAllProducts}
                     </Link>
                   </li>
                 </ul>
@@ -304,14 +313,14 @@ export default function Navbar() {
 
               {otherLinks.map((l) => (
                 <Link key={l.href} href={l.href} onClick={close} className="rounded-md px-2 py-3 font-medium hover:bg-white/5">
-                  {l.label}
+                  {t[l.href]}
                 </Link>
               ))}
               <Link href="/contact?type=rfp#quote" onClick={close} className="btn-primary mt-3">
-                Request RFP / Quote
+                {t.quoteMobile}
               </Link>
               <a href={siteConfig.phoneHref} className="btn-outline mt-2">
-                <Phone size={16} aria-hidden /> {siteConfig.phone}
+                <Phone size={16} aria-hidden /> <bdi dir="ltr">{siteConfig.phone}</bdi>
               </a>
             </div>
           </nav>

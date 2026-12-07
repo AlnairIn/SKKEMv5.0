@@ -3,16 +3,13 @@
 import { useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { services } from "@/lib/services";
+import { servicesFor } from "@/lib/localized";
+import { useLocale, useT } from "@/i18n/LocaleProvider";
+import { contact } from "@/i18n/dict/contact";
 
 type Status = "idle" | "sending" | "sent" | "error";
 
-const types = [
-  { value: "rfp", label: "Submit an RFP / tender" },
-  { value: "demo", label: "Request for Demo" },
-  { value: "proposal", label: "Request an engineering proposal" },
-  { value: "quote", label: "Request a quote" },
-  { value: "technical", label: "Technical enquiry" },
-];
+const typeValues = ["rfp", "demo", "proposal", "quote", "technical"];
 
 export default function InquiryForm({
   defaultService = "",
@@ -23,6 +20,9 @@ export default function InquiryForm({
   defaultType?: string;
   defaultMessage?: string;
 }) {
+  const locale = useLocale();
+  const t = useT(contact).form;
+  const localized = servicesFor(locale);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
 
@@ -36,14 +36,14 @@ export default function InquiryForm({
       const res = await fetch("/api/inquiry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, locale }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? "Something went wrong.");
+      if (!res.ok) throw new Error(json.error ?? t.genericError);
       setStatus("sent");
       form.reset();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(err instanceof Error ? err.message : t.genericError);
       setStatus("error");
     }
   }
@@ -52,13 +52,13 @@ export default function InquiryForm({
     return (
       <div className="rounded-xl border border-brand-100 bg-brand-50 p-8 text-center">
         <CheckCircle2 className="mx-auto text-brand-600" size={36} aria-hidden />
-        <h3 className="mt-3 text-lg font-semibold text-navy-800">Request received</h3>
-        <p className="mt-1 text-sm text-slate-700">Our team will reply to your email shortly.</p>
+        <h3 className="mt-3 text-lg font-semibold text-navy-800">{t.received}</h3>
+        <p className="mt-1 text-sm text-slate-700">{t.receivedBody}</p>
       </div>
     );
   }
 
-  const typeValue = types.some((t) => t.value === defaultType) ? defaultType : "rfp";
+  const typeValue = typeValues.includes(defaultType) ? defaultType : "rfp";
   const serviceValue = services.some((s) => s.name === defaultService) ? defaultService : "";
 
   return (
@@ -67,48 +67,48 @@ export default function InquiryForm({
       <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
 
       <label className="text-sm font-medium text-slate-700">
-        Full name*
+        {t.name}
         <input name="name" required className="input mt-1" autoComplete="name" />
       </label>
       <label className="text-sm font-medium text-slate-700">
-        Company*
+        {t.company}
         <input name="company" required className="input mt-1" autoComplete="organization" />
       </label>
       <label className="text-sm font-medium text-slate-700">
-        Work email*
-        <input name="email" type="email" required className="input mt-1" autoComplete="email" />
+        {t.email}
+        <input name="email" type="email" dir="ltr" required className="input mt-1" autoComplete="email" />
       </label>
       <label className="text-sm font-medium text-slate-700">
-        Phone / WhatsApp
-        <input name="phone" type="tel" className="input mt-1" autoComplete="tel" />
+        {t.phone}
+        <input name="phone" type="tel" dir="ltr" className="input mt-1" autoComplete="tel" />
       </label>
       <label className="text-sm font-medium text-slate-700">
-        Request type
+        {t.type}
         <select name="type" className="input mt-1" defaultValue={typeValue}>
-          {types.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
+          {typeValues.map((v) => (
+            <option key={v} value={v}>
+              {t.types[v]}
             </option>
           ))}
         </select>
       </label>
       <label className="text-sm font-medium text-slate-700">
-        Service
+        {t.service}
         <select name="service" className="input mt-1" defaultValue={serviceValue}>
-          <option value="">Not sure / multiple services</option>
-          {services.map((s) => (
+          <option value="">{t.serviceNone}</option>
+          {services.map((s, i) => (
             <option key={s.slug} value={s.name}>
-              {s.name}
+              {localized[i]?.name ?? s.name}
             </option>
           ))}
         </select>
       </label>
       <label className="text-sm font-medium text-slate-700 sm:col-span-2">
-        Site location &amp; timeline
-        <input name="site" className="input mt-1" placeholder="e.g. Jubail Industrial City, shutdown in Q1" />
+        {t.site}
+        <input name="site" className="input mt-1" placeholder={t.sitePlaceholder} />
       </label>
       <label className="text-sm font-medium text-slate-700 sm:col-span-2">
-        Scope of work
+        {t.message}
         <textarea name="message" rows={4} required defaultValue={defaultMessage} className="input mt-1" />
       </label>
 
@@ -120,7 +120,7 @@ export default function InquiryForm({
       <div className="sm:col-span-2">
         <button type="submit" disabled={status === "sending"} className="btn-primary disabled:opacity-60">
           {status === "sending" && <Loader2 className="animate-spin" size={16} aria-hidden />}
-          Send request
+          {t.send}
         </button>
       </div>
     </form>

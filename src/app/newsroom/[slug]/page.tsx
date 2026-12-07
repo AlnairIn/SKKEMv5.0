@@ -4,7 +4,11 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import NewsVisual from "@/components/newsroom/NewsVisual";
 import ShareButtons from "@/components/newsroom/ShareButtons";
-import { formatNewsDate, getArticle, newsArticles, relatedArticles } from "@/lib/news";
+import { getArticle, newsArticles, relatedArticles } from "@/lib/news";
+import { newsCategoryLabel, newsFor } from "@/lib/localized";
+import { formatDate } from "@/i18n/config";
+import { getLocale, tr } from "@/i18n/server";
+import { newsroomPage } from "@/i18n/dict/newsroomPage";
 import { siteConfig } from "@/lib/site";
 
 export const dynamicParams = false;
@@ -15,8 +19,9 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const article = getArticle(slug);
-  if (!article) return {};
+  const raw = getArticle(slug);
+  if (!raw) return {};
+  const article = newsFor(await getLocale()).find((a) => a.slug === slug) ?? raw;
   return {
     title: article.title,
     description: article.excerpt,
@@ -27,11 +32,15 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function NewsArticlePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const article = getArticle(slug);
-  if (!article) notFound();
+  if (!getArticle(slug)) notFound();
+  const locale = await getLocale();
+  const t = await tr(newsroomPage);
+  const byId = new Map(newsFor(locale).map((a) => [a.id, a]));
+  const loc = <A extends { id: string }>(a: A): A => (byId.get(a.id) as unknown as A | undefined) ?? a;
+  const article = loc(getArticle(slug)!);
 
   const url = `${siteConfig.url}/newsroom/${article.slug}`;
-  const related = relatedArticles(article.slug, 2);
+  const related = relatedArticles(article.slug, 2).map(loc);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -40,7 +49,7 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
     description: article.excerpt,
     datePublished: article.date,
     mainEntityOfPage: url,
-    articleSection: article.category,
+    articleSection: newsCategoryLabel(article.category, locale),
     author: { "@type": "Organization", name: siteConfig.name },
     publisher: { "@type": "Organization", name: siteConfig.name },
   };
@@ -52,17 +61,17 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
       {/* Header */}
       <section className="bg-navy-900 py-12 text-white sm:py-16">
         <div className="container-x max-w-4xl">
-          <nav aria-label="Breadcrumb" className="text-sm text-slate-400">
+          <nav aria-label={t.article.breadcrumbAria} className="text-sm text-slate-400">
             <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <li>
                 <Link href="/" className="hover:text-white">
-                  Home
+                  {t.article.home}
                 </Link>
               </li>
               <li aria-hidden>/</li>
               <li>
                 <Link href="/newsroom" className="hover:text-white">
-                  Newsroom
+                  {t.article.newsroom}
                 </Link>
               </li>
               <li aria-hidden>/</li>
@@ -73,9 +82,9 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
           </nav>
 
           <div className="mt-8 flex flex-wrap items-center gap-3 text-sm">
-            <span className="rounded-full bg-brand-400/15 px-3 py-1 font-semibold text-brand-300">{article.category}</span>
+            <span className="rounded-full bg-brand-400/15 px-3 py-1 font-semibold text-brand-300">{newsCategoryLabel(article.category, locale)}</span>
             <time dateTime={article.date} className="text-slate-300">
-              {formatNewsDate(article.date)}
+              {formatDate(article.date, locale)}
             </time>
           </div>
           <h1 className="mt-4 text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">{article.title}</h1>
@@ -85,11 +94,11 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
       {/* Body */}
       <article className="bg-white py-12 sm:py-16">
         <div className="container-x max-w-4xl">
-          <NewsVisual image={article.image} category={article.category} alt="Saudi K-KEM News" className="h-56 w-full rounded-xl sm:h-80" />
+          <NewsVisual image={article.image} category={article.category} alt={t.article.imageAlt} className="h-56 w-full rounded-xl sm:h-80" />
 
           <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-6">
             <Link href="/newsroom" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-700 hover:text-brand-600">
-              <ArrowLeft size={16} aria-hidden /> Back to Newsroom
+              <ArrowLeft size={16} className="rtl:-scale-x-100" aria-hidden /> {t.article.back}
             </Link>
             <ShareButtons url={url} title={article.title} />
           </div>
@@ -102,7 +111,7 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
           </div>
 
           <p className="mt-10 max-w-3xl border-t border-slate-200 pt-6 text-sm text-slate-500">
-            Media contact: <a href={`mailto:${siteConfig.email}`} className="font-semibold text-brand-700 hover:underline">{siteConfig.email}</a>
+            {t.article.mediaContact} <a href={`mailto:${siteConfig.email}`} className="font-semibold text-brand-700 hover:underline">{siteConfig.email}</a>
           </p>
         </div>
       </article>
@@ -111,7 +120,7 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
       {related.length > 0 && (
         <section className="bg-slate-50 py-12 sm:py-16">
           <div className="container-x">
-            <h2 className="text-2xl font-bold text-navy-800">Related news</h2>
+            <h2 className="text-2xl font-bold text-navy-800">{t.article.related}</h2>
             <ul className="mt-6 grid gap-6 md:grid-cols-2">
               {related.map((r) => (
                 <li key={r.id}>
@@ -119,11 +128,11 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
                     <NewsVisual image={r.image} category={r.category} className="h-40 w-full" />
                     <div className="flex flex-1 flex-col p-5">
                       <p className="text-xs font-semibold text-brand-700">
-                        {r.category} <span className="font-normal text-slate-500">&middot; {formatNewsDate(r.date)}</span>
+                        {newsCategoryLabel(r.category, locale)} <span className="font-normal text-slate-500">&middot; {formatDate(r.date, locale)}</span>
                       </p>
                       <h3 className="mt-2 font-semibold leading-snug text-navy-800">{r.title}</h3>
                       <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-semibold text-brand-700">
-                        Read More <ArrowRight size={14} aria-hidden className="transition-transform group-hover:translate-x-1" />
+                        {t.browser.readMore} <ArrowRight size={14} aria-hidden className="transition-transform group-hover:translate-x-1 rtl:-scale-x-100 rtl:group-hover:-translate-x-1" />
                       </span>
                     </div>
                   </Link>
@@ -132,7 +141,7 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
             </ul>
             <div className="mt-8">
               <Link href="/newsroom" className="btn-primary">
-                <ArrowLeft size={16} aria-hidden /> Back to Newsroom
+                <ArrowLeft size={16} className="rtl:-scale-x-100" aria-hidden /> {t.article.back}
               </Link>
             </div>
           </div>

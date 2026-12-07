@@ -1,64 +1,45 @@
 import type { Metadata } from "next";
+import { getLocale, tr } from "@/i18n/server";
+import { about } from "@/i18n/dict/about";
+import { servicesFor } from "@/lib/localized";
 import Link from "next/link";
 import { ArrowRight, Download, Eye, Handshake, HardHat, Target, Users } from "lucide-react";
 import OrgGrid from "@/components/about/OrgGrid";
 import { clients, partners } from "@/lib/clients";
-import { services } from "@/lib/services";
 import { siteConfig, stats } from "@/lib/site";
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
-export const metadata: Metadata = {
-  title: "About Us",
-  description:
-    "Saudi K-KEM Engineering Service Company: a reliable resource for NDT, inspection and asset integrity management, headquartered in Al Jubail, Saudi Arabia.",
-  alternates: { canonical: "/about" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await tr(about);
+  return { title: t.meta.title, description: t.meta.description, alternates: { canonical: "/about" } };
+}
 
 // Company text below follows the About, Vision & Mission, HSE, Quality, Clients and Partners pages on saudikkem.com.
 // TODO (content owner): confirm wording; add leadership, locations and certifications when approved.
-const mission = [
-  "Bring new and proven inspection techniques to our clients' plants",
-  "Ensure client satisfaction through strong commitment and high quality across projects",
-  "Maintain a competent, highly skilled workforce",
-  "Promote Saudization",
-];
 
-const quality = [
-  { title: "Our people", text: "Equal employment opportunity, employee welfare first, honest communication, training and a safe, secure workplace." },
-  { title: "Our customers", text: "Customer needs are paramount: we aim to anticipate them and meet or exceed them without overpromising." },
-  { title: "Our communities", text: "Support for the communities where we operate, social responsibility, pollution prevention and compliance with safety, environmental and legal requirements." },
-  { title: "Our quality", text: "Meeting customer, statutory and regulatory requirements and continually improving our quality management system across the supply chain." },
-];
-
-const hse = [
-  "Safety is our core value, set from the top down",
-  "Regular EHS training: competency is a key to safety",
-  "Hazard identification and risk assessment before work, with work permits and job safety analyses",
-  "Mandatory adherence to Life Saving Rules",
-  "Zero tolerance for unsafe acts and conditions",
-  "Ongoing monitoring of EHS KPIs and prompt correction",
-];
-
-export default function AboutPage() {
+export default async function AboutPage() {
+  const t = await tr(about);
+  const locale = await getLocale();
+  const services = servicesFor(locale);
   return (
     <>
       <section className="bg-navy-900 py-16 text-white sm:py-20">
         <div className="container-x">
-          <p className="eyebrow !text-brand-400">WE ARE DIFFERENT, HERE TO FULFIL YOUR BUSINESS NEEDS. </p>
+          <p className="eyebrow !text-brand-400">{t.hero.eyebrow}</p>
           <h1 className="mt-3 max-w-3xl text-4xl font-bold sm:text-5xl">
-            A reliable resource for NDT, inspection and asset integrity management
+            {t.hero.title}
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-300">
-            Headquartered in {siteConfig.address}, we help asset
-            owners inspect, understand and maintain critical plant equipment.
+            {t.hero.headquarteredIn} {t.address}
+            {t.hero.afterAddress}
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link href="/contact" className="btn-primary">
-              Contact us <ArrowRight size={16} aria-hidden />
+              {t.hero.contact} <ArrowRight size={16} className="rtl:-scale-x-100" aria-hidden />
             </Link>
             <a href="https://www.saudikkem.com/Files/SKKEM.pdf" target="_blank" rel="noopener noreferrer" className="btn-outline">
-              <Download size={16} aria-hidden /> Company profile (PDF)
+              <Download size={16} aria-hidden /> {t.hero.profile}
             </a>
           </div>
         </div>
@@ -68,25 +49,21 @@ export default function AboutPage() {
         {/* Corporate overview + stats */}
         <section className="grid gap-10 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <h2 className="text-2xl font-semibold text-navy-800">Corporate overview</h2>
+            <h2 className="text-2xl font-semibold text-navy-800">{t.overview.title}</h2>
             <div className="mt-4 space-y-4 leading-relaxed text-slate-500">
               <p>
-                {siteConfig.legalName} provides non-destructive testing (NDT), inspection and asset integrity management
-                to the oil, gas, petrochemical and power plant industries, mainly in Saudi Arabia, supported by a
-                worldwide network of specialists.
+                {siteConfig.legalName} {t.overview.p1After}
               </p>
               <p>
-                Our qualified personnel, quality standards and up-to-date inspection equipment help clients improve
-                equipment integrity, quality and efficiency, support safe working conditions and reduce the impact of
-                industry on the environment.
+                {t.overview.p2}
               </p>
             </div>
           </div>
           <dl className="grid gap-4 sm:grid-cols-3 lg:col-span-5 lg:grid-cols-1">
-            {stats.map((s) => (
+            {stats.map((s, i) => (
               <div key={s.label} className="card flex flex-col-reverse justify-end p-5">
-                <dt className="mt-1 text-sm text-slate-500">{s.label}</dt>
-                <dd className="font-display text-3xl font-bold text-navy-800">
+                <dt className="mt-1 text-sm text-slate-500">{locale === "ar" ? t.statLabels[i] : s.label}</dt>
+                <dd dir="ltr" className="font-display text-3xl font-bold text-navy-800 rtl:text-end">
                   {compact.format(s.value)}
                   {s.suffix}
                 </dd>
@@ -102,18 +79,18 @@ export default function AboutPage() {
               <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
                 <Eye size={22} aria-hidden />
               </span>
-              <h2 className="mt-4 text-xl font-semibold text-navy-800">Our vision</h2>
+              <h2 className="mt-4 text-xl font-semibold text-navy-800">{t.vision.title}</h2>
               <p className="mt-2 leading-relaxed text-slate-500">
-                To be the inspection and engineering partner asset owners trust first, built on integrity, professionalism and teamwork.
+                {t.vision.text}
               </p>
             </div>
             <div className="card p-6 sm:p-8">
               <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
                 <Target size={22} aria-hidden />
               </span>
-              <h2 className="mt-4 text-xl font-semibold text-navy-800">Our mission</h2>
-              <ul className="mt-2 list-disc space-y-1.5 pl-5 leading-relaxed text-slate-500">
-                {mission.map((m) => (
+              <h2 className="mt-4 text-xl font-semibold text-navy-800">{t.missionTitle}</h2>
+              <ul className="mt-2 list-disc space-y-1.5 ps-5 leading-relaxed text-slate-500">
+                {t.mission.map((m) => (
                   <li key={m}>{m}</li>
                 ))}
               </ul>
@@ -123,10 +100,9 @@ export default function AboutPage() {
 
         {/* What we do */}
         <section>
-          <h2 className="text-2xl font-semibold text-navy-800">What we do</h2>
+          <h2 className="text-2xl font-semibold text-navy-800">{t.whatWeDo.title}</h2>
           <p className="mt-3 max-w-2xl leading-relaxed text-slate-500">
-            Six service lines span the asset lifecycle, from inspection and integrity management to condition
-            monitoring, engineering and site safety.
+            {t.whatWeDo.text}
           </p>
           <ul className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {services.map((s) => (
@@ -146,15 +122,15 @@ export default function AboutPage() {
             <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-400/15 text-brand-400">
               <HardHat size={22} aria-hidden />
             </span>
-            <h2 className="mt-4 text-xl font-semibold">HSE policy</h2>
-            <ul className="mt-3 list-disc space-y-1.5 pl-5 text-slate-300">
-              {hse.map((h) => (
+            <h2 className="mt-4 text-xl font-semibold">{t.hseTitle}</h2>
+            <ul className="mt-3 list-disc space-y-1.5 ps-5 text-slate-300">
+              {t.hse.map((h) => (
                 <li key={h}>{h}</li>
               ))}
             </ul>
             <div className="mt-auto pt-8">
               <Link href="/hse-policy" className="btn-outline">
-                Read our HSE Policy <ArrowRight size={16} aria-hidden />
+                {t.hseCta} <ArrowRight size={16} className="rtl:-scale-x-100" aria-hidden />
               </Link>
             </div>
           </div>
@@ -162,9 +138,9 @@ export default function AboutPage() {
             <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
               <Users size={22} aria-hidden />
             </span>
-            <h2 className="mt-4 text-xl font-semibold text-navy-800">Quality policy</h2>
+            <h2 className="mt-4 text-xl font-semibold text-navy-800">{t.qualityTitle}</h2>
             <dl className="mt-3 space-y-3">
-              {quality.map((q) => (
+              {t.quality.map((q) => (
                 <div key={q.title}>
                   <dt className="text-sm font-semibold text-navy-800">{q.title}</dt>
                   <dd className="text-sm leading-relaxed text-slate-500">{q.text}</dd>
@@ -173,7 +149,7 @@ export default function AboutPage() {
             </dl>
             <div className="mt-auto pt-8">
               <Link href="/quality-policy" className="btn-outline-dark">
-                Read our Quality Policy <ArrowRight size={16} aria-hidden />
+                {t.qualityCta} <ArrowRight size={16} className="rtl:-scale-x-100" aria-hidden />
               </Link>
             </div>
           </div>
@@ -181,23 +157,23 @@ export default function AboutPage() {
 
         {/* Major clients */}
         <section id="clients" className="scroll-mt-24">
-          <p className="eyebrow">Our clients</p>
-          <h2 className="mt-2 text-2xl font-semibold text-navy-800">Major clients</h2>
+          <p className="eyebrow">{t.clients.eyebrow}</p>
+          <h2 className="mt-2 text-2xl font-semibold text-navy-800">{t.clients.title}</h2>
           <p className="mt-3 max-w-2xl leading-relaxed text-slate-500">
-            We serve leading energy, petrochemical, mining and industrial companies across Saudi Arabia.
+            {t.clients.text}
           </p>
           <div className="mt-6">
-            <OrgGrid items={clients} label="Major clients" />
+            <OrgGrid items={clients} label={t.clients.label} />
           </div>
         </section>
 
         {/* Partners */}
         <section id="partners" className="scroll-mt-24">
           <h2 className="flex items-center gap-2 text-2xl font-semibold text-navy-800">
-            <Handshake size={22} className="text-brand-600" aria-hidden /> Our partners
+            <Handshake size={22} className="text-brand-600" aria-hidden /> {t.partners.title}
           </h2>
           <div className="mt-6 max-w-3xl">
-            <OrgGrid items={partners} label="Partners" />
+            <OrgGrid items={partners} label={t.partners.label} />
           </div>
         </section>
 

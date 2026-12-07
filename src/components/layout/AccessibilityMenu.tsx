@@ -16,6 +16,8 @@ import {
   Type,
   X,
 } from "lucide-react";
+import { useT } from "@/i18n/LocaleProvider";
+import { layoutDict } from "@/i18n/dict/layout";
 
 /**
  * Accessibility menu (Ctrl+U). Each option toggles a class on <html>; the matching rules live in globals.css.
@@ -38,16 +40,16 @@ const initial: State = {
   height: false,
 };
 
-const toggles: { key: Key; label: string; Icon: typeof Contrast }[] = [
-  { key: "contrast", label: "Contrast +", Icon: Contrast },
-  { key: "links", label: "Highlight Links", Icon: Link2 },
-  { key: "spacing", label: "Text Spacing", Icon: MoveHorizontal },
-  { key: "pause", label: "Pause Animations", Icon: PauseCircle },
-  { key: "images", label: "Hide Images", Icon: ImageOff },
-  { key: "dyslexia", label: "Dyslexia Friendly", Icon: BookA },
-  { key: "cursor", label: "Large Cursor", Icon: MousePointer2 },
-  { key: "tooltips", label: "Tooltips", Icon: MessageSquareText },
-  { key: "height", label: "Line Height", Icon: ArrowUpDown },
+const toggles: { key: Key; Icon: typeof Contrast }[] = [
+  { key: "contrast", Icon: Contrast },
+  { key: "links", Icon: Link2 },
+  { key: "spacing", Icon: MoveHorizontal },
+  { key: "pause", Icon: PauseCircle },
+  { key: "images", Icon: ImageOff },
+  { key: "dyslexia", Icon: BookA },
+  { key: "cursor", Icon: MousePointer2 },
+  { key: "tooltips", Icon: MessageSquareText },
+  { key: "height", Icon: ArrowUpDown },
 ];
 
 function apply(s: State) {
@@ -65,6 +67,7 @@ function apply(s: State) {
 }
 
 export default function AccessibilityMenu() {
+  const t = useT(layoutDict).a11y;
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>(initial);
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
@@ -164,8 +167,8 @@ export default function AccessibilityMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls="a11y-panel"
-        aria-label="Open accessibility menu (Ctrl+U)"
-        className="fixed bottom-4 right-4 z-[60] grid h-12 w-12 place-items-center rounded-full bg-brand-700 text-white shadow-lg shadow-black/30 ring-2 ring-white transition-colors hover:bg-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+        aria-label={t.open}
+        className="fixed bottom-4 end-4 z-[60] grid h-12 w-12 place-items-center rounded-full bg-brand-700 text-white shadow-lg shadow-black/30 ring-2 ring-white transition-colors hover:bg-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
       >
         <Accessibility size={26} aria-hidden />
       </button>
@@ -175,16 +178,16 @@ export default function AccessibilityMenu() {
           id="a11y-panel"
           ref={panelRef}
           role="dialog"
-          aria-label="Accessibility menu"
-          className="fixed bottom-20 right-4 z-[70] flex max-h-[calc(100vh-7rem)] w-[min(22rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-slate-100 shadow-2xl shadow-black/40"
+          aria-label={t.dialog}
+          className="fixed bottom-20 end-4 z-[70] flex max-h-[calc(100vh-7rem)] w-[min(22rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-slate-100 shadow-2xl shadow-black/40"
         >
           <div className="flex items-center justify-between bg-brand-700 px-5 py-4 text-white">
-            <h2 className="text-base font-semibold">Accessibility Menu (CTRL+U)</h2>
+            <h2 className="text-base font-semibold">{t.title}</h2>
             <button
               ref={closeRef}
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Close accessibility menu"
+              aria-label={t.close}
               className="grid h-8 w-8 place-items-center rounded-full bg-navy-900/60 hover:bg-navy-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
             >
               <X size={18} aria-hidden />
@@ -198,10 +201,10 @@ export default function AccessibilityMenu() {
                 type="button"
                 onClick={() => update({ text: ((state.text + 1) % 4) as State["text"] })}
                 className={tile(state.text > 0)}
-                aria-label={`Bigger Text, level ${state.text} of 3`}
+                aria-label={t.biggerTextAria(state.text)}
               >
                 <Type size={26} aria-hidden />
-                Bigger Text
+                {t.biggerText}
                 <span className="flex gap-1" aria-hidden>
                   {[1, 2, 3].map((n) => (
                     <span key={n} className={`h-1.5 w-5 rounded-full ${state.text >= n ? "bg-white" : "bg-slate-300"}`} />
@@ -209,7 +212,7 @@ export default function AccessibilityMenu() {
                 </span>
               </button>
 
-              {toggles.map(({ key, label, Icon }) => (
+              {toggles.map(({ key, Icon }) => (
                 <button
                   key={key}
                   type="button"
@@ -218,7 +221,7 @@ export default function AccessibilityMenu() {
                   className={tile(state[key])}
                 >
                   <Icon size={26} aria-hidden />
-                  {label}
+                  {t[key]}
                 </button>
               ))}
             </div>
@@ -230,7 +233,7 @@ export default function AccessibilityMenu() {
               onClick={() => update(initial)}
               className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
             >
-              <RotateCcw size={14} aria-hidden /> Reset all
+              <RotateCcw size={14} aria-hidden /> {t.reset}
             </button>
           </div>
         </div>

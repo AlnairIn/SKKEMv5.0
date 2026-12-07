@@ -60,7 +60,7 @@ export default function StatsCounter({
   }, [value]);
 
   return (
-    <span ref={ref} className={className}>
+    <span ref={ref} dir="ltr" className={className}>
       <span aria-hidden>
         {format(n, mode)}
         {suffix}

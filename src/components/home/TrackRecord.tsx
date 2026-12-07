@@ -1,28 +1,26 @@
 import { Factory, Flame, MapPin, Zap, Fuel, Pickaxe, Recycle, Sun } from "lucide-react";
+import { tr } from "@/i18n/server";
+import { home } from "@/i18n/dict/home";
 
-const sectors = [
-  { icon: Fuel, title: "Refineries", text: "Turnaround inspection, RBI, asset integrity and rotating equipment reliability." },
-  { icon: Factory, title: "Petrochemical plants", text: "Pressure equipment and piping inspection with condition monitoring." },
-  { icon: Zap, title: "Power plants & transmission", text: "Vibration monitoring and aerial inspection of transmission assets." },
-  { icon: Pickaxe, title: "Mining industries", text: "Inspection, NDT and condition monitoring of process equipment, piping and structures." },
+const sectorIcons = [Fuel, Factory, Zap, Pickaxe];
 
-];
-
-export default function TrackRecord() {
+export default async function TrackRecord() {
+  const t = (await tr(home)).trackRecord;
+  const sectors = t.sectors.map((s, i) => ({ ...s, icon: sectorIcons[i] }));
   return (
     <section id="track-record" className="scroll-mt-16 bg-navy-900 py-20 text-white sm:py-24">
       <div className="container-x grid gap-12 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <p className="eyebrow !text-brand-400">Track record</p>
-          <h2 className="mt-2 text-3xl font-bold sm:text-4xl">17+ years serving the process industries.</h2>
+          <p className="eyebrow !text-brand-400">{t.eyebrow}</p>
+          <h2 className="mt-2 text-3xl font-bold sm:text-4xl">{t.title}</h2>
           <p className="mt-4 leading-relaxed text-slate-300">
-            Our teams support critical assets across refining, petrochemicals and power.
+            {t.body}
           </p>
           <div className="mt-8 flex items-start gap-3 rounded-xl border border-white/10 bg-white/5 p-5">
             <MapPin className="mt-0.5 shrink-0 text-brand-400" size={22} aria-hidden />
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Headquarters</p>
-              <p className="mt-1 font-semibold">Al Jubail, Eastern Province, Saudi Arabia</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">{t.hq}</p>
+              <p className="mt-1 font-semibold">{t.hqValue}</p>
             </div>
           </div>
         </div>

@@ -30,8 +30,13 @@ import {
   evaluationKeys,
   requiredCompanyKeys,
   type EvalField,
+  type EvalGroup,
   type VendorDocument,
 } from "@/lib/vendor-registration";
+import { useLocale, useT } from "@/i18n/LocaleProvider";
+import type { Locale } from "@/i18n/config";
+import { vendorDict } from "@/i18n/dict/vendor";
+import { businessTypesAr, certificateLabelsAr, vendorDocSlotsAr, vendorGroupsAr } from "@/i18n/ar/vendor";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -41,14 +46,7 @@ const TOTAL_STEPS = 6;
 const MAX_CONTACTS = 6;
 const MAX_CUSTOMERS = 5;
 
-const STEPS = [
-  { title: "Company information", short: "Company" },
-  { title: "Contact details", short: "Contacts" },
-  { title: "Top 5 customers", short: "Customers" },
-  { title: "Approvals, HSE & quality", short: "Evaluation" },
-  { title: "Local content, Saudization, banking & sign-off", short: "Banking" },
-  { title: "Supporting documents & review", short: "Documents" },
-] as const;
+type T = typeof vendorDict.en;
 
 /** Evaluation groups shown on step 4. Every other group (including any added later) lands on step 5. */
 const STEP4_GROUPS = new Set(["approvals", "service-hse", "equipment", "quality"]);
@@ -117,9 +115,50 @@ const maskIban = (s: string) => {
   return n.length > 8 ? `${n.slice(0, 4)} •••• ${n.slice(-4)}` : n;
 };
 const isPlainNumber = (s: string) => /^\d+(\.\d+)?$/.test(s);
-const REQUIRED_MSG = "This field is required";
 
-const fmtSize = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+/** Evaluation keys whose value is a code or number: shown left-to-right even on the Arabic page. */
+const LTR_EVAL_KEYS = new Set([
+  "BankIBAN",
+  "BankAcc",
+  "BankSwiftCode",
+  "LocalContent_Pct",
+  "Saudization_Pct",
+  "AramcoVendID",
+  "SabicVendID",
+  "Service_HSEOfficer_Ref",
+  "Equip_ServiceCenter_Ref",
+]);
+/** dir="ltr" for codes/numbers; while empty and showing a (possibly Arabic) placeholder the field follows the page direction. */
+const ltrDir = (on: boolean | undefined, value: string, placeholder?: string): "ltr" | undefined => (on && (value || !placeholder) ? "ltr" : undefined);
+const LTR_CLS = "rtl:text-right";
+
+/** Arabic display text for the data-driven parts of src/lib/vendor-registration.ts (payload keys/values are untouched). */
+function localizeGroup(grp: EvalGroup, locale: Locale): EvalGroup {
+  if (locale !== "ar") return grp;
+  const o = vendorGroupsAr[grp.id];
+  if (!o) return grp;
+  return {
+    ...grp,
+    title: o.title,
+    description: grp.description ? (o.description ?? grp.description) : undefined,
+    fields: grp.fields.map((f) => {
+      const x = o.fields[f.key];
+      if (!x) return f;
+      return {
+        ...f,
+        label: x.label ?? f.label,
+        hint: f.hint ? (x.hint ?? f.hint) : undefined,
+        companion: f.companion ? { ...f.companion, placeholder: x.companion?.placeholder ?? f.companion.placeholder, label: x.companion?.label ?? f.companion.label } : undefined,
+      };
+    }),
+  };
+}
+const docLabelOf = (key: string, label: string, locale: Locale) => (locale === "ar" ? (vendorDocSlotsAr[key] ?? label) : label);
+const certLabelOf = (label: string, locale: Locale) => (locale === "ar" ? (certificateLabelsAr[label] ?? label) : label);
+const businessLabelOf = (b: string, locale: Locale) => (locale === "ar" ? (businessTypesAr[b] ?? b) : b);
+
+const fmtSize = (b: number, ar = false) =>
+  b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} ${ar ? "ميغابايت" : "MB"}` : `${Math.max(1, Math.round(b / 1024))} ${ar ? "ك.ب" : "KB"}`;
 
 function toBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -134,42 +173,43 @@ function toBase64(file: File): Promise<string> {
 /* Validation (per step)                                               */
 /* ------------------------------------------------------------------ */
 
-function validateStep(step: number, v: FormValues, files: Record<string, File[]>): Dict {
+function validateStep(step: number, v: FormValues, files: Record<string, File[]>, t: T, locale: Locale): Dict {
   const err: Dict = {};
+  const REQUIRED_MSG = t.v.required;
   const year = new Date().getFullYear();
 
   if (step === 1) {
     const c = v.company;
     for (const k of [...requiredCompanyKeys, ...EXTRA_REQUIRED]) if (!g(c, k).trim()) err[`co_${k}`] = REQUIRED_MSG;
-    if (g(c, "CompanyEmail") && !EMAIL_RE.test(g(c, "CompanyEmail").trim())) err.co_CompanyEmail ??= "Enter a valid email address";
+    if (g(c, "CompanyEmail") && !EMAIL_RE.test(g(c, "CompanyEmail").trim())) err.co_CompanyEmail ??= t.v.email;
     for (const k of ["PhoneNo", "FaxNo"]) {
-      if (g(c, k).trim() && !PHONE_RE.test(g(c, k).trim())) err[`co_${k}`] ??= "Enter a valid phone number, e.g. +966 13 344 8522";
+      if (g(c, k).trim() && !PHONE_RE.test(g(c, k).trim())) err[`co_${k}`] ??= t.v.phoneExample;
     }
     const y = g(c, "YearEstablished").trim();
-    if (y && (!/^\d{4}$/.test(y) || Number(y) < 1800 || Number(y) > year)) err.co_YearEstablished ??= `Enter a 4-digit year (1800 to ${year})`;
+    if (y && (!/^\d{4}$/.test(y) || Number(y) < 1800 || Number(y) > year)) err.co_YearEstablished ??= t.v.year(year);
     const n = g(c, "EmployeeCount").trim();
-    if (n && (!/^\d+$/.test(n) || Number(n) < 1)) err.co_EmployeeCount ??= "Enter a whole number of employees";
+    if (n && (!/^\d+$/.test(n) || Number(n) < 1)) err.co_EmployeeCount ??= t.v.employees;
     const w = g(c, "Website").trim();
-    if (w && !/^\S+\.\S+$/.test(w)) err.co_Website = "Enter a valid website, e.g. www.example.com";
-    if (g(c, "BusinessType") === "Other" && !g(c, "BusinessTypeOther").trim()) err.co_BusinessTypeOther = "Please specify your business type";
+    if (w && !/^\S+\.\S+$/.test(w)) err.co_Website = t.v.website;
+    if (g(c, "BusinessType") === "Other" && !g(c, "BusinessTypeOther").trim()) err.co_BusinessTypeOther = t.v.businessOther;
   }
 
   if (step === 2) {
     const used = (r: ContactRow) => contactKeys.some((k) => r[k].trim());
     v.contacts.forEach((r) => {
       if (!used(r)) {
-        if (v.contacts.length > 1) err[`ct_${r.id}`] = "This contact is empty. Fill it in or remove it.";
+        if (v.contacts.length > 1) err[`ct_${r.id}`] = t.v.contactEmpty;
         return;
       }
-      if (!r.ContactName.trim()) err[`ct_${r.id}_ContactName`] = "Contact name is required";
-      if (!r.Email.trim() && !r.PhoneNo.trim()) err[`ct_${r.id}_Email`] = "Add an email or a phone number";
-      if (r.Email.trim() && !EMAIL_RE.test(r.Email.trim())) err[`ct_${r.id}_Email`] = "Enter a valid email address";
-      if (r.PhoneNo.trim() && !PHONE_RE.test(r.PhoneNo.trim())) err[`ct_${r.id}_PhoneNo`] = "Enter a valid phone number";
+      if (!r.ContactName.trim()) err[`ct_${r.id}_ContactName`] = t.v.contactName;
+      if (!r.Email.trim() && !r.PhoneNo.trim()) err[`ct_${r.id}_Email`] = t.v.emailOrPhone;
+      if (r.Email.trim() && !EMAIL_RE.test(r.Email.trim())) err[`ct_${r.id}_Email`] = t.v.email;
+      if (r.PhoneNo.trim() && !PHONE_RE.test(r.PhoneNo.trim())) err[`ct_${r.id}_PhoneNo`] = t.v.phone;
     });
     if (!v.contacts.some(used)) {
-      err.contacts = "Add at least one contact person.";
+      err.contacts = t.v.atLeastOne;
       const first = v.contacts[0];
-      if (first) err[`ct_${first.id}_ContactName`] = "Contact name is required";
+      if (first) err[`ct_${first.id}_ContactName`] = t.v.contactName;
     }
   }
 
@@ -178,19 +218,19 @@ function validateStep(step: number, v: FormValues, files: Record<string, File[]>
     v.customers.forEach((r) => {
       const any = [r.CustomerName, r.BusinessPct, r.StartYear].some((x) => x.trim());
       if (!any) {
-        if (v.customers.length > 1) err[`cu_${r.id}`] = "This customer is empty. Fill it in or remove it.";
+        if (v.customers.length > 1) err[`cu_${r.id}`] = t.v.customerEmpty;
         return;
       }
-      if (!r.CustomerName.trim()) err[`cu_${r.id}_CustomerName`] = "Customer name is required";
+      if (!r.CustomerName.trim()) err[`cu_${r.id}_CustomerName`] = t.v.customerName;
       const p = r.BusinessPct.trim();
       if (p) {
-        if (!isPlainNumber(p) || Number(p) > 100) err[`cu_${r.id}_BusinessPct`] = "Enter a number from 0 to 100";
+        if (!isPlainNumber(p) || Number(p) > 100) err[`cu_${r.id}_BusinessPct`] = t.v.pct0to100;
         else sum += Number(p);
       }
       const sy = r.StartYear.trim();
-      if (sy && (!/^\d{4}$/.test(sy) || Number(sy) < 1900 || Number(sy) > year)) err[`cu_${r.id}_StartYear`] = "Enter a 4-digit year";
+      if (sy && (!/^\d{4}$/.test(sy) || Number(sy) < 1900 || Number(sy) > year)) err[`cu_${r.id}_StartYear`] = t.v.year4;
     });
-    if (sum > 100) err.customers = `The percentages add up to ${Math.round(sum * 10) / 10}%. They should not exceed 100%.`;
+    if (sum > 100) err.customers = t.v.pctSum(Math.round(sum * 10) / 10);
   }
 
   if (step === 4 || step === 5) {
@@ -200,29 +240,29 @@ function validateStep(step: number, v: FormValues, files: Record<string, File[]>
     }
     if (step === 5) {
       const iban = g(e, "BankIBAN").trim(); // optional, but must be well-formed when given
-      if (iban && !IBAN_RE.test(normIban(iban))) err.ev_BankIBAN = "Check the IBAN. It starts with the country code, e.g. SA followed by digits.";
+      if (iban && !IBAN_RE.test(normIban(iban))) err.ev_BankIBAN = t.v.iban;
       for (const p of certificatePairs) {
         const pct = g(e, p.pct).trim();
-        if (pct && (!isPlainNumber(pct) || Number(pct) > 100)) err[`ev_${p.pct}`] = "Enter a number from 0 to 100, without the % sign";
+        if (pct && (!isPlainNumber(pct) || Number(pct) > 100)) err[`ev_${p.pct}`] = t.v.pctNoSign;
         const d = g(e, p.expiry).trim();
-        if (d && !ISO_DATE_RE.test(d)) err[`ev_${p.expiry}`] = "Enter a valid date";
-        else if (!d && g(e, p.cert) === "Yes") err[`ev_${p.expiry}`] = `Enter the expiry date of the ${p.label} certificate`;
+        if (d && !ISO_DATE_RE.test(d)) err[`ev_${p.expiry}`] = t.v.date;
+        else if (!d && g(e, p.cert) === "Yes") err[`ev_${p.expiry}`] = t.v.expiry(certLabelOf(p.label, locale));
       }
     }
   }
 
   if (step === 6) {
     for (const slot of documentSlots) {
-      if (slot.required && !(files[slot.key] ?? []).length) err[`doc_${slot.key}`] = `${slot.label} is required`;
+      if (slot.required && !(files[slot.key] ?? []).length) err[`doc_${slot.key}`] = t.v.docRequired(docLabelOf(slot.key, slot.label, locale));
     }
   }
 
   return err;
 }
 
-const firstInvalidStep = (v: FormValues, files: Record<string, File[]>) => {
+const firstInvalidStep = (v: FormValues, files: Record<string, File[]>, t: T, locale: Locale) => {
   for (let s = 1; s <= TOTAL_STEPS; s++) {
-    const e = validateStep(s, v, files);
+    const e = validateStep(s, v, files, t, locale);
     if (Object.keys(e).length) return { step: s, errors: e };
   }
   return null;
@@ -348,6 +388,7 @@ function TextField({
   inputMode,
   autoComplete,
   maxLength = 500,
+  ltr,
 }: {
   id: string;
   label: string;
@@ -361,6 +402,8 @@ function TextField({
   inputMode?: "numeric" | "decimal" | "tel" | "email" | "url" | "text";
   autoComplete?: string;
   maxLength?: number;
+  /** code / number / email / phone / URL field: value is always left-to-right. */
+  ltr?: boolean;
 }) {
   return (
     <div className={wide ? "sm:col-span-2" : ""}>
@@ -377,9 +420,10 @@ function TextField({
         inputMode={inputMode}
         autoComplete={autoComplete}
         maxLength={maxLength}
+        dir={ltrDir(ltr, value, hint)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `e-${id}` : undefined}
-        className={`input mt-1 ${error ? invalidCls : ""}`}
+        className={`input mt-1 ${ltr ? LTR_CLS : ""} ${error ? invalidCls : ""}`}
       />
       {error && (
         <p id={`e-${id}`} className="mt-1 text-xs font-medium text-red-600">
@@ -391,12 +435,13 @@ function TextField({
 }
 
 function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation: Dict; onChange: (key: string, value: string) => void; errors: Dict }) {
+  const t = useT(vendorDict);
   const err = errors[`ev_${f.key}`];
   const star = f.required ? <span className="text-red-600"> *</span> : null;
 
   if (f.kind === "yesno") {
     const second = f.ref
-      ? { name: `${f.key}_Ref`, placeholder: "Certificate / document ref. & validity" }
+      ? { name: `${f.key}_Ref`, placeholder: t.common.refPlaceholder }
       : f.companion
         ? { name: f.companion.key, placeholder: f.companion.placeholder }
         : null;
@@ -410,9 +455,9 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
           {f.label}
         </label>
         <select id={`f-ev_${f.key}`} value={g(evaluation, f.key)} onChange={(e) => onChange(f.key, e.target.value)} className="input">
-          <option value="">Select</option>
-          <option value="Yes">Yes</option>
-          <option value="No">No</option>
+          <option value="">{t.common.select}</option>
+          <option value="Yes">{t.common.yes}</option>
+          <option value="No">{t.common.no}</option>
         </select>
         {second ? (
           <>
@@ -425,7 +470,8 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
               onChange={(e) => onChange(second.name, e.target.value)}
               maxLength={500}
               placeholder={second.placeholder}
-              className="input"
+              dir={ltrDir(LTR_EVAL_KEYS.has(second.name), g(evaluation, second.name), second.placeholder)}
+              className={`input ${LTR_EVAL_KEYS.has(second.name) ? LTR_CLS : ""}`}
             />
           </>
         ) : (
@@ -463,9 +509,10 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
             maxLength={500}
             placeholder={f.hint}
             inputMode="decimal"
+            dir={ltrDir(true, g(evaluation, f.key), f.hint)}
             aria-invalid={err ? true : undefined}
             aria-describedby={err ? `e-ev_${f.key}` : undefined}
-            className={`input ${err ? invalidCls : ""}`}
+            className={`input ${LTR_CLS} ${err ? invalidCls : ""}`}
           />
           {errP(`ev_${f.key}`, err)}
         </div>
@@ -480,13 +527,14 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
             aria-label={c.label ?? c.placeholder}
             aria-invalid={cErr ? true : undefined}
             aria-describedby={`h-ev_${c.key}`}
-            className={`input ${cErr ? invalidCls : ""}`}
+            dir={isDate ? "ltr" : ltrDir(LTR_EVAL_KEYS.has(c.key), dateVal, c.placeholder)}
+            className={`input ${isDate || LTR_EVAL_KEYS.has(c.key) ? LTR_CLS : ""} ${cErr ? invalidCls : ""}`}
           />
           {cErr ? (
             errP(`ev_${c.key}`, cErr)
           ) : (
             <p id={`h-ev_${c.key}`} className={`mt-1 text-xs ${isDate && dateVal && dateVal < todayIso() ? "font-medium text-amber-700" : "text-slate-500"}`}>
-              {isDate && dateVal && dateVal < todayIso() ? "This date has passed. Please check it." : (c.label ?? c.placeholder)}
+              {isDate && dateVal && dateVal < todayIso() ? t.common.datePassed : (c.label ?? c.placeholder)}
             </p>
           )}
         </div>
@@ -519,9 +567,10 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
           onChange={(e) => onChange(f.key, e.target.value)}
           maxLength={500}
           placeholder={f.hint}
+          dir={ltrDir(LTR_EVAL_KEYS.has(f.key), g(evaluation, f.key), f.hint)}
           aria-invalid={err ? true : undefined}
           aria-describedby={err ? `e-ev_${f.key}` : undefined}
-          className={cls}
+          className={LTR_EVAL_KEYS.has(f.key) ? `${cls} ${LTR_CLS}` : cls}
         />
       )}
       {errP(`ev_${f.key}`, err)}
@@ -530,12 +579,13 @@ function EvalRow({ f, evaluation, onChange, errors }: { f: EvalField; evaluation
 }
 
 function ReviewBlock({ title, step, onEdit, children }: { title: string; step: number; onEdit: (s: number) => void; children: React.ReactNode }) {
+  const t = useT(vendorDict);
   return (
     <div className="rounded-lg border border-slate-200 p-4">
       <div className="mb-2 flex items-center justify-between">
         <h4 className="text-sm font-semibold text-navy-800">{title}</h4>
         <button type="button" onClick={() => onEdit(step)} className="text-sm font-semibold text-brand-700 hover:text-brand-800">
-          Edit
+          {t.common.edit}
         </button>
       </div>
       <div className="text-sm text-slate-700">{children}</div>
@@ -548,6 +598,11 @@ function ReviewBlock({ title, step, onEdit, children }: { title: string; step: n
 /* ------------------------------------------------------------------ */
 
 export default function VendorRegistrationForm() {
+  const locale = useLocale();
+  const t = useT(vendorDict);
+  const STEPS = t.steps;
+  const isAr = locale === "ar";
+  const yn = (v: string) => (v === "Yes" ? t.common.yes : v === "No" ? t.common.no : v);
   // One unified state: stepping back and forth never loses anything (steps only change what is rendered).
   const [values, setValues] = useState<FormValues>(blankValues);
   const [files, setFiles] = useState<Record<string, File[]>>({});
@@ -700,7 +755,7 @@ export default function VendorRegistrationForm() {
   };
 
   function next() {
-    const e = validateStep(step, values, files);
+    const e = validateStep(step, values, files, t, locale);
     if (Object.keys(e).length) return showErrors(e);
     goTo(step + 1);
   }
@@ -714,14 +769,14 @@ export default function VendorRegistrationForm() {
     if (!picked || picked.length === 0) return;
     const incoming = Array.from(picked);
     const bad = incoming.find((f) => !(ALLOWED_EXTENSIONS as readonly string[]).includes(f.name.split(".").pop()?.toLowerCase() ?? ""));
-    if (bad) return setFileError(`"${bad.name}" is not allowed. Upload PDF, JPG or PNG files only.`);
+    if (bad) return setFileError(t.files.notAllowed(bad.name));
     const big = incoming.find((f) => f.size > MAX_FILE_BYTES);
-    if (big) return setFileError(`"${big.name}" is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB. Please compress it.`);
+    if (big) return setFileError(t.files.tooLarge(big.name, MAX_FILE_BYTES / 1024 / 1024));
     const nextFiles = { ...files, [slotKey]: multiple ? [...(files[slotKey] ?? []), ...incoming] : incoming.slice(0, 1) };
     const all = Object.values(nextFiles).flat();
-    if (all.length > MAX_FILES) return setFileError(`You can upload up to ${MAX_FILES} files.`);
+    if (all.length > MAX_FILES) return setFileError(t.files.maxFiles(MAX_FILES));
     if (all.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES)
-      return setFileError(`Total upload size must stay under ${MAX_TOTAL_BYTES / 1024 / 1024} MB. Please compress or remove files.`);
+      return setFileError(t.files.totalTooLarge(MAX_TOTAL_BYTES / 1024 / 1024));
     setFileError("");
     clearError(`doc_${slotKey}`);
     setFiles(nextFiles);
@@ -751,7 +806,7 @@ export default function VendorRegistrationForm() {
   /* ---- submit ---- */
   async function submit() {
     // Re-check every step: the vendor may have jumped around or edited an earlier step.
-    const bad = firstInvalidStep(values, files);
+    const bad = firstInvalidStep(values, files, t, locale);
     if (bad) {
       setStep(bad.step);
       return showErrors(bad.errors);
@@ -774,7 +829,7 @@ export default function VendorRegistrationForm() {
       );
     } catch {
       setStatus("idle");
-      setServerError("One of your files could not be read. Please re-select it and try again.");
+      setServerError(t.files.unreadable);
       return setAlertTick((t) => t + 1);
     }
 
@@ -800,12 +855,18 @@ export default function VendorRegistrationForm() {
       const res = await fetch("/api/vendor-registration", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, locale }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
         setStatus("idle"); // data stays in state, so nothing the vendor typed is lost
-        const msg: string = json.message ?? `Something went wrong. Please try again or contact ${VENDOR_CONTACT_EMAIL}.`;
+        let msg: string = json.message ?? t.server.generic;
+        // Arabic: use our own text for the statuses we know; anything else shows the (already localized) server message.
+        if (isAr) {
+          if (res.status === 409) msg = t.server.duplicate;
+          else if (res.status === 502 || res.status === 503) msg = t.server.unavailable;
+          else if (!json.message) msg = t.server.generic;
+        }
         const f: string | undefined = typeof json.field === "string" ? json.field : undefined;
         let target: number | undefined;
         let fieldId = "";
@@ -828,7 +889,7 @@ export default function VendorRegistrationForm() {
       setStatus("sent");
     } catch {
       setStatus("idle");
-      setServerError(`Network error. Everything you entered is still here. Please try again or contact ${VENDOR_CONTACT_EMAIL}.`);
+      setServerError(t.server.network);
       setAlertTick((t) => t + 1);
     }
   }
@@ -845,19 +906,19 @@ export default function VendorRegistrationForm() {
     return (
       <div role="status" className="mx-auto max-w-xl rounded-xl border border-brand-100 bg-brand-50 p-10 text-center">
         <CheckCircle2 className="mx-auto text-brand-600" size={44} aria-hidden />
-        <h2 className="mt-4 text-2xl font-semibold text-navy-800">Registration submitted</h2>
+        <h2 className="mt-4 text-2xl font-semibold text-navy-800">{t.success.title}</h2>
         <p className="mt-2 text-slate-700">
-          Thank you. Our Procurement team will review your details and contact you at the email address you provided.
+          {t.success.body}
         </p>
         {submissionId && (
           <p className="mt-4 text-sm text-slate-600">
-            Your reference: <span className="rounded bg-white px-2 py-1 font-mono font-semibold text-navy-800">{submissionId}</span>
+            {t.success.reference}<bdi dir="ltr" className="rounded bg-white px-2 py-1 font-mono font-semibold text-navy-800">{submissionId}</bdi>
             <br />
-            Please keep it when contacting us.
+            {t.success.keep}
           </p>
         )}
         <button type="button" onClick={resetAll} className="btn-outline-dark mt-6">
-          Register another company
+          {t.success.another}
         </button>
       </div>
     );
@@ -867,7 +928,7 @@ export default function VendorRegistrationForm() {
   const errorCount = Object.keys(errors).length;
   const answered = [...yesNoKeys].filter((k) => g(values.evaluation, k)).length;
   const attached = Object.entries(files).flatMap(([slot, list]) => list.map((f) => ({ slot, f })));
-  const savedLabel = savedAt ? new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+  const savedLabel = savedAt ? new Date(savedAt).toLocaleTimeString(isAr ? "ar-SA-u-nu-latn" : [], { hour: "2-digit", minute: "2-digit" }) : null;
 
   return (
     <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-6">
@@ -876,7 +937,7 @@ export default function VendorRegistrationForm() {
 
       {/* progress */}
       <div ref={topRef} className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-        <ol className="hidden grid-cols-6 gap-2 sm:grid" aria-label="Registration progress">
+        <ol className="hidden grid-cols-6 gap-2 sm:grid" aria-label={t.progressLabel}>
           {STEPS.map((s, i) => {
             const n = i + 1;
             const done = n < step || (n <= maxStep && n !== step);
@@ -906,7 +967,7 @@ export default function VendorRegistrationForm() {
         </ol>
         <div className="sm:hidden">
           <p className="text-sm font-semibold text-navy-800">
-            Step {step} of {TOTAL_STEPS}: {STEPS[step - 1]?.short}
+            {t.stepOf(step, TOTAL_STEPS, STEPS[step - 1]?.short ?? "")}
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200" aria-hidden>
             <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${(step / TOTAL_STEPS) * 100}%` }} />
@@ -914,20 +975,20 @@ export default function VendorRegistrationForm() {
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
-          <span>{savedLabel ? `Draft saved on this device at ${savedLabel}` : "Your progress is saved on this device as you type."}</span>
+          <span>{savedLabel ? t.draftSavedAt(savedLabel) : t.draftHint}</span>
           {confirmReset ? (
             <span className="flex items-center gap-3">
-              <span className="font-medium text-slate-700">Clear everything you entered?</span>
+              <span className="font-medium text-slate-700">{t.clearQuestion}</span>
               <button type="button" onClick={resetAll} className="font-semibold text-red-600 hover:text-red-700">
-                Yes, clear
+                {t.clearYes}
               </button>
               <button type="button" onClick={() => setConfirmReset(false)} className="font-semibold text-slate-600 hover:text-slate-800">
-                Cancel
+                {t.cancel}
               </button>
             </span>
           ) : (
             <button type="button" onClick={() => setConfirmReset(true)} className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-red-600">
-              <RotateCcw size={12} aria-hidden /> Clear draft / reset form
+              <RotateCcw size={12} aria-hidden /> {t.clearDraft}
             </button>
           )}
         </div>
@@ -937,11 +998,15 @@ export default function VendorRegistrationForm() {
         <div role="status" className="flex items-start gap-3 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm text-navy-800">
           <CheckCircle2 className="mt-0.5 shrink-0 text-brand-600" size={18} aria-hidden />
           <p className="flex-1">
-            We restored your saved draft. Text fields were restored, but files cannot be saved in the browser, so please re-attach your supporting documents on
-            Step 6.
-            {restored.fileNames.length > 0 && <span className="mt-1 block text-slate-600">Previously attached: {restored.fileNames.join(", ")}</span>}
+            {t.restored}
+            {restored.fileNames.length > 0 && (
+              <span className="mt-1 block text-slate-600">
+                {t.previouslyAttached}
+                <bdi dir="ltr">{restored.fileNames.join(", ")}</bdi>
+              </span>
+            )}
           </p>
-          <button type="button" onClick={() => setRestored(null)} aria-label="Dismiss" className="text-slate-500 hover:text-slate-800">
+          <button type="button" onClick={() => setRestored(null)} aria-label={t.dismiss} className="text-slate-500 hover:text-slate-800">
             <X size={16} aria-hidden />
           </button>
         </div>
@@ -951,9 +1016,9 @@ export default function VendorRegistrationForm() {
         <div ref={alertRef} role="alert" className="flex scroll-mt-24 items-start gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-900">
           <AlertTriangle className="mt-0.5 shrink-0" size={22} aria-hidden />
           <div>
-            <p className="font-semibold">{serverError ? (errors.co_CRNumber ? "Registration not accepted" : "We could not submit your registration") : "Please check this step"}</p>
+            <p className="font-semibold">{serverError ? (errors.co_CRNumber ? t.alert.notAccepted : t.alert.couldNotSubmit) : t.alert.checkStep}</p>
             <p className="mt-0.5 text-sm">
-              {serverError ?? `${errorCount} ${errorCount === 1 ? "item needs" : "items need"} your attention. The fields are highlighted below.`}
+              {serverError ?? t.alert.items(errorCount)}
             </p>
           </div>
         </div>
@@ -963,81 +1028,81 @@ export default function VendorRegistrationForm() {
       {step === 1 && (
         <Section n={1} title={STEPS[0].title} headingRef={headingRef}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <TextField id="co_RegisteredCompanyName" label="Registered company name" required wide value={g(values.company, "RegisteredCompanyName")} onChange={(v) => setCompany("RegisteredCompanyName", v)} error={errors.co_RegisteredCompanyName} autoComplete="organization" />
-            <TextField id="co_ParentCompany" label="Parent company" value={g(values.company, "ParentCompany")} onChange={(v) => setCompany("ParentCompany", v)} />
-            <TextField id="co_Affiliates" label="Affiliates" value={g(values.company, "Affiliates")} onChange={(v) => setCompany("Affiliates", v)} />
-            <TextField id="co_CRNumber" label="Commercial Registration (CR) number" required value={g(values.company, "CRNumber")} onChange={(v) => setCompany("CRNumber", v)} error={errors.co_CRNumber} inputMode="numeric" />
-            <TextField id="co_VATNumber" label="VAT number" required value={g(values.company, "VATNumber")} onChange={(v) => setCompany("VATNumber", v)} error={errors.co_VATNumber} inputMode="numeric" />
-            <TextField id="co_Website" label="Website" hint="www.example.com" value={g(values.company, "Website")} onChange={(v) => setCompany("Website", v)} error={errors.co_Website} inputMode="url" autoComplete="url" />
-            <TextField id="co_CompanyEmail" label="Company email" type="email" required value={g(values.company, "CompanyEmail")} onChange={(v) => setCompany("CompanyEmail", v)} error={errors.co_CompanyEmail} inputMode="email" autoComplete="email" />
-            <TextField id="co_PhoneNo" label="Phone number" type="tel" required value={g(values.company, "PhoneNo")} onChange={(v) => setCompany("PhoneNo", v)} error={errors.co_PhoneNo} inputMode="tel" autoComplete="tel" />
-            <TextField id="co_FaxNo" label="Fax number" type="tel" value={g(values.company, "FaxNo")} onChange={(v) => setCompany("FaxNo", v)} error={errors.co_FaxNo} inputMode="tel" />
-            <TextField id="co_YearEstablished" label="Year established" required hint="e.g. 2005" value={g(values.company, "YearEstablished")} onChange={(v) => setCompany("YearEstablished", v)} error={errors.co_YearEstablished} inputMode="numeric" maxLength={4} />
-            <TextField id="co_EmployeeCount" label="Number of employees" required value={g(values.company, "EmployeeCount")} onChange={(v) => setCompany("EmployeeCount", v)} error={errors.co_EmployeeCount} inputMode="numeric" maxLength={7} />
+            <TextField id="co_RegisteredCompanyName" label={t.co.RegisteredCompanyName} required wide value={g(values.company, "RegisteredCompanyName")} onChange={(v) => setCompany("RegisteredCompanyName", v)} error={errors.co_RegisteredCompanyName} autoComplete="organization" />
+            <TextField id="co_ParentCompany" label={t.co.ParentCompany} value={g(values.company, "ParentCompany")} onChange={(v) => setCompany("ParentCompany", v)} />
+            <TextField id="co_Affiliates" label={t.co.Affiliates} value={g(values.company, "Affiliates")} onChange={(v) => setCompany("Affiliates", v)} />
+            <TextField id="co_CRNumber" label={t.co.CRNumber} required value={g(values.company, "CRNumber")} onChange={(v) => setCompany("CRNumber", v)} error={errors.co_CRNumber} inputMode="numeric" ltr />
+            <TextField id="co_VATNumber" label={t.co.VATNumber} required value={g(values.company, "VATNumber")} onChange={(v) => setCompany("VATNumber", v)} error={errors.co_VATNumber} inputMode="numeric" ltr />
+            <TextField id="co_Website" label={t.co.Website} hint="www.example.com" value={g(values.company, "Website")} onChange={(v) => setCompany("Website", v)} error={errors.co_Website} inputMode="url" autoComplete="url" ltr />
+            <TextField id="co_CompanyEmail" label={t.co.CompanyEmail} type="email" required value={g(values.company, "CompanyEmail")} onChange={(v) => setCompany("CompanyEmail", v)} error={errors.co_CompanyEmail} inputMode="email" autoComplete="email" ltr />
+            <TextField id="co_PhoneNo" label={t.co.PhoneNo} type="tel" required value={g(values.company, "PhoneNo")} onChange={(v) => setCompany("PhoneNo", v)} error={errors.co_PhoneNo} inputMode="tel" autoComplete="tel" ltr />
+            <TextField id="co_FaxNo" label={t.co.FaxNo} type="tel" value={g(values.company, "FaxNo")} onChange={(v) => setCompany("FaxNo", v)} error={errors.co_FaxNo} inputMode="tel" ltr />
+            <TextField id="co_YearEstablished" label={t.co.YearEstablished} required hint={t.co.YearHint} value={g(values.company, "YearEstablished")} onChange={(v) => setCompany("YearEstablished", v)} error={errors.co_YearEstablished} inputMode="numeric" maxLength={4} ltr />
+            <TextField id="co_EmployeeCount" label={t.co.EmployeeCount} required value={g(values.company, "EmployeeCount")} onChange={(v) => setCompany("EmployeeCount", v)} error={errors.co_EmployeeCount} inputMode="numeric" maxLength={7} ltr />
             <div>
               <label htmlFor="f-co_BusinessType" className={labelCls}>
-                Business type
+                {t.co.BusinessType}
               </label>
               <select id="f-co_BusinessType" value={g(values.company, "BusinessType")} onChange={(e) => setCompany("BusinessType", e.target.value)} className="input mt-1">
-                <option value="">Select</option>
+                <option value="">{t.common.select}</option>
                 {businessTypes.map((b) => (
                   <option key={b} value={b}>
-                    {b}
+                    {businessLabelOf(b, locale)}
                   </option>
                 ))}
               </select>
             </div>
             {g(values.company, "BusinessType") === "Other" && (
-              <TextField id="co_BusinessTypeOther" label="Please specify" value={g(values.company, "BusinessTypeOther")} onChange={(v) => setCompany("BusinessTypeOther", v)} error={errors.co_BusinessTypeOther} />
+              <TextField id="co_BusinessTypeOther" label={t.co.BusinessTypeOther} value={g(values.company, "BusinessTypeOther")} onChange={(v) => setCompany("BusinessTypeOther", v)} error={errors.co_BusinessTypeOther} />
             )}
           </div>
 
-          <h3 className="mt-8 text-base font-semibold text-navy-800">National address</h3>
+          <h3 className="mt-8 text-base font-semibold text-navy-800">{t.co.nationalAddress}</h3>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <TextField id="co_BuildingNo" label="Building number" value={g(values.company, "BuildingNo")} onChange={(v) => setCompany("BuildingNo", v)} inputMode="numeric" />
-            <TextField id="co_Street" label="Street" value={g(values.company, "Street")} onChange={(v) => setCompany("Street", v)} autoComplete="address-line1" />
-            <TextField id="co_SecondaryNo" label="Secondary number" value={g(values.company, "SecondaryNo")} onChange={(v) => setCompany("SecondaryNo", v)} inputMode="numeric" />
-            <TextField id="co_PostalCode" label="Postal code" value={g(values.company, "PostalCode")} onChange={(v) => setCompany("PostalCode", v)} inputMode="numeric" autoComplete="postal-code" />
-            <TextField id="co_City" label="City" value={g(values.company, "City")} onChange={(v) => setCompany("City", v)} autoComplete="address-level2" />
-            <TextField id="co_District" label="District" value={g(values.company, "District")} onChange={(v) => setCompany("District", v)} />
-            <TextField id="co_Country" label="Country" value={g(values.company, "Country")} onChange={(v) => setCompany("Country", v)} autoComplete="country-name" />
+            <TextField id="co_BuildingNo" label={t.co.BuildingNo} value={g(values.company, "BuildingNo")} onChange={(v) => setCompany("BuildingNo", v)} inputMode="numeric" ltr />
+            <TextField id="co_Street" label={t.co.Street} value={g(values.company, "Street")} onChange={(v) => setCompany("Street", v)} autoComplete="address-line1" />
+            <TextField id="co_SecondaryNo" label={t.co.SecondaryNo} value={g(values.company, "SecondaryNo")} onChange={(v) => setCompany("SecondaryNo", v)} inputMode="numeric" ltr />
+            <TextField id="co_PostalCode" label={t.co.PostalCode} value={g(values.company, "PostalCode")} onChange={(v) => setCompany("PostalCode", v)} inputMode="numeric" autoComplete="postal-code" ltr />
+            <TextField id="co_City" label={t.co.City} value={g(values.company, "City")} onChange={(v) => setCompany("City", v)} autoComplete="address-level2" />
+            <TextField id="co_District" label={t.co.District} value={g(values.company, "District")} onChange={(v) => setCompany("District", v)} />
+            <TextField id="co_Country" label={t.co.Country} value={g(values.company, "Country")} onChange={(v) => setCompany("Country", v)} autoComplete="country-name" />
           </div>
         </Section>
       )}
 
       {/* ---------------- Step 2 ---------------- */}
       {step === 2 && (
-        <Section n={2} title={STEPS[1].title} description="Add the people we should contact about your registration and orders. At least one contact is required." headingRef={headingRef}>
+        <Section n={2} title={STEPS[1].title} description={t.contacts.description} headingRef={headingRef}>
           {errors.contacts && <p className="mb-3 text-sm font-medium text-red-600">{errors.contacts}</p>}
           <div className="space-y-4">
             {values.contacts.map((c, i) => (
               <div key={c.id} className={`rounded-lg border bg-slate-50/60 p-4 ${errors[`ct_${c.id}`] ? "border-red-400" : "border-slate-200"}`}>
                 <div className="mb-3 flex items-center justify-between">
-                  <p className="text-sm font-semibold text-navy-800">Contact {i + 1}</p>
+                  <p className="text-sm font-semibold text-navy-800">{t.contacts.contactN(i + 1)}</p>
                   {values.contacts.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setValues((v) => ({ ...v, contacts: v.contacts.filter((r) => r.id !== c.id) }))}
                       className="inline-flex items-center gap-1 text-sm text-red-600 hover:text-red-700"
-                      aria-label={`Remove contact ${i + 1}`}
+                      aria-label={t.contacts.removeN(i + 1)}
                     >
-                      <Trash2 size={14} aria-hidden /> Remove
+                      <Trash2 size={14} aria-hidden /> {t.common.remove}
                     </button>
                   )}
                 </div>
                 {errors[`ct_${c.id}`] && <p className="mb-3 text-sm font-medium text-red-600">{errors[`ct_${c.id}`]}</p>}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <TextField id={`ct_${c.id}_Position`} label="Position" value={c.Position} onChange={(v) => setContact(c.id, "Position", v)} maxLength={200} />
-                  <TextField id={`ct_${c.id}_ContactName`} label="Contact name" value={c.ContactName} onChange={(v) => setContact(c.id, "ContactName", v)} error={errors[`ct_${c.id}_ContactName`]} maxLength={200} />
-                  <TextField id={`ct_${c.id}_Email`} label="Email" type="email" value={c.Email} onChange={(v) => setContact(c.id, "Email", v)} error={errors[`ct_${c.id}_Email`]} inputMode="email" maxLength={200} />
-                  <TextField id={`ct_${c.id}_PhoneNo`} label="Phone number" type="tel" value={c.PhoneNo} onChange={(v) => setContact(c.id, "PhoneNo", v)} error={errors[`ct_${c.id}_PhoneNo`]} inputMode="tel" maxLength={50} />
+                  <TextField id={`ct_${c.id}_Position`} label={t.contacts.position} value={c.Position} onChange={(v) => setContact(c.id, "Position", v)} maxLength={200} />
+                  <TextField id={`ct_${c.id}_ContactName`} label={t.contacts.name} value={c.ContactName} onChange={(v) => setContact(c.id, "ContactName", v)} error={errors[`ct_${c.id}_ContactName`]} maxLength={200} />
+                  <TextField id={`ct_${c.id}_Email`} label={t.contacts.email} type="email" ltr value={c.Email} onChange={(v) => setContact(c.id, "Email", v)} error={errors[`ct_${c.id}_Email`]} inputMode="email" maxLength={200} />
+                  <TextField id={`ct_${c.id}_PhoneNo`} label={t.contacts.phone} type="tel" ltr value={c.PhoneNo} onChange={(v) => setContact(c.id, "PhoneNo", v)} error={errors[`ct_${c.id}_PhoneNo`]} inputMode="tel" maxLength={50} />
                 </div>
               </div>
             ))}
           </div>
           {values.contacts.length < MAX_CONTACTS && (
             <button type="button" onClick={() => setValues((v) => ({ ...v, contacts: [...v.contacts, blankContact()] }))} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800">
-              <Plus size={16} aria-hidden /> Add contact
+              <Plus size={16} aria-hidden /> {t.contacts.add}
             </button>
           )}
         </Section>
@@ -1045,38 +1110,38 @@ export default function VendorRegistrationForm() {
 
       {/* ---------------- Step 3 ---------------- */}
       {step === 3 && (
-        <Section n={3} title={STEPS[2].title} description="Your main customers, ranked by share of business. Up to 5 customers; you may leave this blank if it does not apply." headingRef={headingRef}>
+        <Section n={3} title={STEPS[2].title} description={t.customers.description} headingRef={headingRef}>
           {errors.customers && <p className="mb-3 text-sm font-medium text-red-600">{errors.customers}</p>}
           <div className="space-y-4">
             {values.customers.map((c, i) => (
               <div key={c.id} className={`rounded-lg border bg-slate-50/60 p-4 ${errors[`cu_${c.id}`] ? "border-red-400" : "border-slate-200"}`}>
                 <div className="mb-3 flex items-center justify-between">
-                  <p className="text-sm font-semibold text-navy-800">Customer #{i + 1}</p>
+                  <p className="text-sm font-semibold text-navy-800">{t.customers.customerN(i + 1)}</p>
                   {values.customers.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setValues((v) => ({ ...v, customers: v.customers.filter((r) => r.id !== c.id) }))}
                       className="inline-flex items-center gap-1 text-sm text-red-600 hover:text-red-700"
-                      aria-label={`Remove customer ${i + 1}`}
+                      aria-label={t.customers.removeN(i + 1)}
                     >
-                      <Trash2 size={14} aria-hidden /> Remove
+                      <Trash2 size={14} aria-hidden /> {t.common.remove}
                     </button>
                   )}
                 </div>
                 {errors[`cu_${c.id}`] && <p className="mb-3 text-sm font-medium text-red-600">{errors[`cu_${c.id}`]}</p>}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <TextField id={`cu_${c.id}_CustomerName`} label="Customer name" value={c.CustomerName} onChange={(v) => setCustomer(c.id, "CustomerName", v)} error={errors[`cu_${c.id}_CustomerName`]} maxLength={200} />
+                    <TextField id={`cu_${c.id}_CustomerName`} label={t.customers.name} value={c.CustomerName} onChange={(v) => setCustomer(c.id, "CustomerName", v)} error={errors[`cu_${c.id}_CustomerName`]} maxLength={200} />
                   </div>
-                  <TextField id={`cu_${c.id}_BusinessPct`} label="% of your business" hint="e.g. 25" value={c.BusinessPct} onChange={(v) => setCustomer(c.id, "BusinessPct", v)} error={errors[`cu_${c.id}_BusinessPct`]} inputMode="decimal" maxLength={10} />
-                  <TextField id={`cu_${c.id}_StartYear`} label="Customer since (year)" hint="e.g. 2018" value={c.StartYear} onChange={(v) => setCustomer(c.id, "StartYear", v)} error={errors[`cu_${c.id}_StartYear`]} inputMode="numeric" maxLength={4} />
+                  <TextField id={`cu_${c.id}_BusinessPct`} label={t.customers.pct} hint={t.customers.pctHint} ltr value={c.BusinessPct} onChange={(v) => setCustomer(c.id, "BusinessPct", v)} error={errors[`cu_${c.id}_BusinessPct`]} inputMode="decimal" maxLength={10} />
+                  <TextField id={`cu_${c.id}_StartYear`} label={t.customers.since} hint={t.customers.sinceHint} ltr value={c.StartYear} onChange={(v) => setCustomer(c.id, "StartYear", v)} error={errors[`cu_${c.id}_StartYear`]} inputMode="numeric" maxLength={4} />
                 </div>
               </div>
             ))}
           </div>
           {values.customers.length < MAX_CUSTOMERS && (
             <button type="button" onClick={() => setValues((v) => ({ ...v, customers: [...v.customers, blankCustomer()] }))} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800">
-              <Plus size={16} aria-hidden /> Add customer
+              <Plus size={16} aria-hidden /> {t.customers.add}
             </button>
           )}
         </Section>
@@ -1087,11 +1152,11 @@ export default function VendorRegistrationForm() {
         <Section
           n={step}
           title={STEPS[step - 1]?.title ?? ""}
-          description={step === 4 ? "Select Yes or No and give a certificate or document reference and validity where you have one." : "Complete the local content, Saudization, payment and banking details, then sign off. Fields marked * are required."}
+          description={step === 4 ? t.step4Description : t.step5Description}
           headingRef={headingRef}
         >
           <div className="space-y-8">
-            {groupsForStep(step as 4 | 5).map((grp) => (
+            {groupsForStep(step as 4 | 5).map((g0) => localizeGroup(g0, locale)).map((grp) => (
               <div key={grp.id}>
                 <h3 className="text-base font-semibold text-navy-800">{grp.title}</h3>
                 {grp.description && <p className="mt-0.5 text-sm text-slate-600">{grp.description}</p>}
@@ -1109,9 +1174,9 @@ export default function VendorRegistrationForm() {
       {/* ---------------- Step 6 ---------------- */}
       {step === 6 && (
         <>
-          <Section n={6} title={STEPS[5].title} description={`PDF, JPG or PNG. Up to ${MAX_FILE_BYTES / 1024 / 1024} MB per file and ${MAX_TOTAL_BYTES / 1024 / 1024} MB in total. Documents marked * are required.`} headingRef={headingRef}>
+          <Section n={6} title={STEPS[5].title} description={t.docs.description(MAX_FILE_BYTES / 1024 / 1024, MAX_TOTAL_BYTES / 1024 / 1024)} headingRef={headingRef}>
             {restored && restored.fileNames.length > 0 && attached.length === 0 && (
-              <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Please attach your files again: {restored.fileNames.join(", ")}</p>
+              <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.docs.reattach}<bdi dir="ltr">{restored.fileNames.join(", ")}</bdi></p>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
               {documentSlots.map((slot) => {
@@ -1119,12 +1184,12 @@ export default function VendorRegistrationForm() {
                 return (
                   <div key={slot.key} className="rounded-lg border border-slate-200 p-4">
                     <p className={labelCls}>
-                      {slot.label}
+                      {docLabelOf(slot.key, slot.label, locale)}
                       {slot.required && <span className="text-red-600"> *</span>}
                     </p>
                     <label className={`mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed px-3 py-4 ${errors[`doc_${slot.key}`] ? "border-red-500 bg-red-50" : "border-slate-300"} text-sm font-medium text-brand-700 transition-colors hover:border-brand-400 hover:bg-brand-50 focus-within:outline focus-within:outline-2 focus-within:outline-brand-400`}>
                       <UploadCloud size={18} aria-hidden />
-                      {list.length && !slot.multiple ? "Replace file" : slot.multiple ? "Choose files" : "Choose file"}
+                      {list.length && !slot.multiple ? t.docs.replace : slot.multiple ? t.docs.chooseFiles : t.docs.chooseFile}
                       <input
                         id={`f-doc_${slot.key}`}
                         type="file"
@@ -1143,9 +1208,13 @@ export default function VendorRegistrationForm() {
                         {list.map((f, i) => (
                           <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md bg-slate-50 px-2.5 py-1.5 text-sm text-slate-700">
                             <FileText size={15} className="shrink-0 text-brand-600" aria-hidden />
-                            <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                            <span className="shrink-0 text-xs text-slate-500">{fmtSize(f.size)}</span>
-                            <button type="button" onClick={() => removeFile(slot.key, i)} aria-label={`Remove ${f.name}`} className="shrink-0 text-slate-400 hover:text-red-600">
+                            <span className="min-w-0 flex-1 truncate text-start">
+                              <bdi dir="ltr">{f.name}</bdi>
+                            </span>
+                            <span className="shrink-0 text-xs text-slate-500">
+                              <bdi dir="ltr">{fmtSize(f.size)}</bdi>
+                            </span>
+                            <button type="button" onClick={() => removeFile(slot.key, i)} aria-label={t.docs.removeFile(f.name)} className="shrink-0 text-slate-400 hover:text-red-600">
                               <X size={15} aria-hidden />
                             </button>
                           </li>
@@ -1165,59 +1234,62 @@ export default function VendorRegistrationForm() {
 
           <section className="card p-6 sm:p-8" aria-labelledby="review-heading">
             <h2 id="review-heading" className="text-xl font-semibold text-navy-800">
-              Review before you submit
+              {t.review.title}
             </h2>
-            <p className="mt-1 text-sm text-slate-600">Check the key details below. Use Edit to go back to any step; nothing you entered is lost.</p>
+            <p className="mt-1 text-sm text-slate-600">{t.review.intro}</p>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <ReviewBlock title="Company" step={1} onEdit={goTo}>
+              <ReviewBlock title={t.review.company} step={1} onEdit={goTo}>
                 <dl className="space-y-0.5">
-                  <div><dt className="inline text-slate-500">Name: </dt><dd className="inline">{g(values.company, "RegisteredCompanyName") || "-"}</dd></div>
-                  <div><dt className="inline text-slate-500">CR / VAT: </dt><dd className="inline">{g(values.company, "CRNumber") || "-"} / {g(values.company, "VATNumber") || "-"}</dd></div>
-                  <div><dt className="inline text-slate-500">Email: </dt><dd className="inline">{g(values.company, "CompanyEmail") || "-"}</dd></div>
-                  <div><dt className="inline text-slate-500">Phone: </dt><dd className="inline">{g(values.company, "PhoneNo") || "-"}</dd></div>
-                  <div><dt className="inline text-slate-500">Location: </dt><dd className="inline">{[g(values.company, "City"), g(values.company, "Country")].filter(Boolean).join(", ") || "-"}</dd></div>
+                  <div><dt className="inline text-slate-500">{t.review.name}</dt><dd className="inline"><bdi>{g(values.company, "RegisteredCompanyName") || "-"}</bdi></dd></div>
+                  <div><dt className="inline text-slate-500">{t.review.crVat}</dt><dd className="inline"><bdi dir="ltr">{g(values.company, "CRNumber") || "-"} / {g(values.company, "VATNumber") || "-"}</bdi></dd></div>
+                  <div><dt className="inline text-slate-500">{t.review.email}</dt><dd className="inline"><bdi dir="ltr">{g(values.company, "CompanyEmail") || "-"}</bdi></dd></div>
+                  <div><dt className="inline text-slate-500">{t.review.phone}</dt><dd className="inline"><bdi dir="ltr">{g(values.company, "PhoneNo") || "-"}</bdi></dd></div>
+                  <div><dt className="inline text-slate-500">{t.review.location}</dt><dd className="inline"><bdi>{[g(values.company, "City"), g(values.company, "Country")].filter(Boolean).join(isAr ? "، " : ", ") || "-"}</bdi></dd></div>
                 </dl>
               </ReviewBlock>
-              <ReviewBlock title="Contacts" step={2} onEdit={goTo}>
+              <ReviewBlock title={t.review.contacts} step={2} onEdit={goTo}>
                 {values.contacts.filter((r) => r.ContactName.trim()).map((r) => (
-                  <p key={r.id}>{r.ContactName}{r.Position ? `, ${r.Position}` : ""}</p>
+                  <p key={r.id}><bdi>{r.ContactName}{r.Position ? `${isAr ? "، " : ", "}${r.Position}` : ""}</bdi></p>
                 ))}
-                {!values.contacts.some((r) => r.ContactName.trim()) && <p className="text-slate-500">None added</p>}
+                {!values.contacts.some((r) => r.ContactName.trim()) && <p className="text-slate-500">{t.common.noneAdded}</p>}
               </ReviewBlock>
-              <ReviewBlock title="Top customers" step={3} onEdit={goTo}>
+              <ReviewBlock title={t.review.customers} step={3} onEdit={goTo}>
                 {values.customers.filter((r) => r.CustomerName.trim()).map((r) => (
-                  <p key={r.id}>{r.CustomerName}{r.BusinessPct ? ` (${r.BusinessPct}%)` : ""}</p>
-                ))}
-                {!values.customers.some((r) => r.CustomerName.trim()) && <p className="text-slate-500">None added</p>}
-              </ReviewBlock>
-              <ReviewBlock title="Approvals, HSE & quality" step={4} onEdit={goTo}>
-                <p>{answered} of {yesNoKeys.size} Yes/No questions answered</p>
-                <p>Aramco approved: {g(values.evaluation, "ApprovedByAramco") || "-"}</p>
-                <p>SABIC approved: {g(values.evaluation, "ApprovedBySabic") || "-"}</p>
-              </ReviewBlock>
-              <ReviewBlock title="Local content & banking" step={5} onEdit={goTo}>
-                {certificatePairs.map((p) => (
-                  <p key={p.cert}>
-                    {p.label}: {g(values.evaluation, p.cert) || "-"}
-                    {g(values.evaluation, p.pct) ? `, ${g(values.evaluation, p.pct)}%` : ""}
-                    {g(values.evaluation, p.expiry) ? `, expires ${g(values.evaluation, p.expiry)}` : ""}
+                  <p key={r.id}>
+                    <bdi>{r.CustomerName}</bdi>
+                    {r.BusinessPct ? <bdi dir="ltr"> ({r.BusinessPct}%)</bdi> : ""}
                   </p>
                 ))}
-                <p>Payment terms: {g(values.evaluation, "PaymentTerms") || "-"}</p>
-                <p>Bank: {g(values.evaluation, "BankName") || "-"}</p>
-                <p>IBAN: {g(values.evaluation, "BankIBAN") ? maskIban(g(values.evaluation, "BankIBAN")) : "-"}</p>
-                <p>Submitted by: {g(values.evaluation, "PreparedBy_Supplier") || "-"}</p>
+                {!values.customers.some((r) => r.CustomerName.trim()) && <p className="text-slate-500">{t.common.noneAdded}</p>}
+              </ReviewBlock>
+              <ReviewBlock title={t.review.evaluation} step={4} onEdit={goTo}>
+                <p>{t.review.answered(answered, yesNoKeys.size)}</p>
+                <p>{t.review.aramco}{yn(g(values.evaluation, "ApprovedByAramco")) || "-"}</p>
+                <p>{t.review.sabic}{yn(g(values.evaluation, "ApprovedBySabic")) || "-"}</p>
+              </ReviewBlock>
+              <ReviewBlock title={t.review.banking} step={5} onEdit={goTo}>
+                {certificatePairs.map((p) => (
+                  <p key={p.cert}>
+                    {certLabelOf(p.label, locale)}: {yn(g(values.evaluation, p.cert)) || "-"}
+                    {g(values.evaluation, p.pct) ? <bdi dir="ltr">{isAr ? "، " : ", "}{g(values.evaluation, p.pct)}%</bdi> : ""}
+                    {g(values.evaluation, p.expiry) ? <>{isAr ? "، " : ", "}{t.review.expires} <bdi dir="ltr">{g(values.evaluation, p.expiry)}</bdi></> : ""}
+                  </p>
+                ))}
+                <p>{t.review.paymentTerms}<bdi>{g(values.evaluation, "PaymentTerms") || "-"}</bdi></p>
+                <p>{t.review.bank}<bdi>{g(values.evaluation, "BankName") || "-"}</bdi></p>
+                <p>{t.review.iban}<bdi dir="ltr">{g(values.evaluation, "BankIBAN") ? maskIban(g(values.evaluation, "BankIBAN")) : "-"}</bdi></p>
+                <p>{t.review.submittedBy}<bdi>{g(values.evaluation, "PreparedBy_Supplier") || "-"}</bdi></p>
               </ReviewBlock>
               <div className="rounded-lg border border-slate-200 p-4">
-                <h4 className="mb-2 text-sm font-semibold text-navy-800">Documents</h4>
+                <h4 className="mb-2 text-sm font-semibold text-navy-800">{t.review.documents}</h4>
                 <ul className="space-y-0.5 text-sm text-slate-700">
                   {documentSlots.map((s) => {
                     const n = (files[s.key] ?? []).length;
                     return (
                       <li key={s.key} className="flex justify-between gap-3">
-                        <span>{s.label}</span>
+                        <span>{docLabelOf(s.key, s.label, locale)}</span>
                         <span className={n ? "font-medium text-brand-700" : s.required ? "font-medium text-red-600" : "text-slate-500"}>
-                          {n ? `${n} attached` : s.required ? "Required: not attached" : "Not attached"}
+                          {n ? t.review.attached(n) : s.required ? t.review.requiredMissing : t.review.notAttached}
                         </span>
                       </li>
                     );
@@ -1232,23 +1304,23 @@ export default function VendorRegistrationForm() {
       {/* navigation */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="max-w-md text-sm text-slate-600">
-          Form FM/PU/17 Rev 03. Fields marked <span className="text-red-600">*</span> are required. By submitting you confirm the information is accurate.
-          Questions? {VENDOR_CONTACT_EMAIL}
+          {t.footer.before}<span className="text-red-600">*</span>{t.footer.after}
+          {" "}{t.footer.questions} <bdi dir="ltr">{VENDOR_CONTACT_EMAIL}</bdi>
         </p>
         <div className="flex items-center gap-3">
           {step > 1 && (
             <button type="button" onClick={() => goTo(step - 1)} disabled={status === "sending"} className="btn-outline-dark">
-              <ArrowLeft size={16} aria-hidden /> Previous
+              <ArrowLeft size={16} className="rtl:-scale-x-100" aria-hidden /> {t.common.previous}
             </button>
           )}
           {step < TOTAL_STEPS ? (
             <button type="submit" className="btn-primary">
-              Next <ArrowRight size={16} aria-hidden />
+              {t.common.next} <ArrowRight size={16} className="rtl:-scale-x-100" aria-hidden />
             </button>
           ) : (
             <button type="submit" disabled={status === "sending"} className="btn-primary disabled:opacity-60">
               {status === "sending" && <Loader2 className="animate-spin" size={16} aria-hidden />}
-              {status === "sending" ? "Submitting..." : "Submit registration"}
+              {status === "sending" ? t.common.submitting : t.common.submit}
             </button>
           )}
         </div>

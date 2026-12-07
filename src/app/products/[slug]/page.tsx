@@ -3,17 +3,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
 import CategoryIcon from "@/components/products/CategoryIcon";
-import { pipingProducts, productQuoteHref } from "@/lib/piping-products";
-import { categoryQuoteHref, getProductCategory, productCategories } from "@/lib/products";
+import { productQuoteHref } from "@/lib/piping-products";
+import { categoryQuoteHref, getProductCategory, productCategories as rawCategories } from "@/lib/products";
+import { pipingProductsFor, productCategoriesFor } from "@/lib/localized";
+import { getLocale, tr } from "@/i18n/server";
+import { productsPage } from "@/i18n/dict/productsPage";
 
 export function generateStaticParams() {
-  return productCategories.map((c) => ({ slug: c.slug }));
+  return rawCategories.map((c) => ({ slug: c.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const category = getProductCategory(slug);
-  if (!category) return {};
+  const raw = getProductCategory(slug);
+  if (!raw) return {};
+  const category = productCategoriesFor(await getLocale()).find((c) => c.slug === slug) ?? raw;
   return {
     title: category.title,
     description: category.shortDescription,
@@ -23,8 +27,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function ProductCategoryPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const category = getProductCategory(slug);
-  if (!category) notFound();
+  if (!getProductCategory(slug)) notFound();
+  const locale = await getLocale();
+  const tp = await tr(productsPage);
+  const t = tp.detail;
+  const productCategories = productCategoriesFor(locale);
+  const pipingProducts = pipingProductsFor(locale);
+  const category = productCategories.find((c) => c.slug === slug)!;
 
   const others = productCategories.filter((c) => c.slug !== category.slug);
   // PT&P also carries the detailed piping range (supplied separately in piping-products.ts).
@@ -46,9 +55,9 @@ export default async function ProductCategoryPage({ params }: { params: Promise<
     <>
       <section className="bg-navy-900 py-14 text-white sm:py-20">
         <div className="container-x">
-          <nav aria-label="Breadcrumb" className="text-sm text-slate-400">
+          <nav aria-label={t.breadcrumbAria} className="text-sm text-slate-400">
             <Link href="/products" className="hover:text-white">
-              Products
+              {t.products}
             </Link>{" "}
             / {category.title}
           </nav>
@@ -61,10 +70,10 @@ export default async function ProductCategoryPage({ params }: { params: Promise<
               <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-300">{category.shortDescription}</p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link href={categoryQuoteHref(category.slug)} className="btn-primary">
-                  Request a Quote <ArrowRight size={16} aria-hidden />
+                  {tp.requestQuoteCap} <ArrowRight size={16} className="rtl:-scale-x-100" aria-hidden />
                 </Link>
                 <Link href="/products" className="btn-outline">
-                  All products
+                  {t.allProducts}
                 </Link>
               </div>
             </div>
@@ -74,7 +83,7 @@ export default async function ProductCategoryPage({ params }: { params: Promise<
 
       <div className="container-x space-y-16 py-14">
         <section>
-          <h2 className="text-2xl font-semibold text-navy-800">Product range</h2>
+          <h2 className="text-2xl font-semibold text-navy-800">{t.productRange}</h2>
           <ul className="mt-6 grid gap-4 md:grid-cols-2">
             {category.items.map((item) => (
               <li key={item.name} className="card p-6">
@@ -87,10 +96,8 @@ export default async function ProductCategoryPage({ params }: { params: Promise<
 
         {showPipingRange && (
           <section id="full-range" className="scroll-mt-24">
-            <h2 className="text-2xl font-semibold text-navy-800">Complete piping range</h2>
-            <p className="mt-2 max-w-2xl text-slate-500">
-              Every product family available through PT&amp;P, with quotes by family.
-            </p>
+            <h2 className="text-2xl font-semibold text-navy-800">{t.completeRange}</h2>
+            <p className="mt-2 max-w-2xl text-slate-500">{t.completeRangeText}</p>
             <div className="mt-6 grid gap-6 md:grid-cols-2">
               {pipingProducts.map((c, i) => (
                 <article key={c.id} id={c.id} className="card flex scroll-mt-24 flex-col p-6 sm:p-8">
@@ -109,7 +116,7 @@ export default async function ProductCategoryPage({ params }: { params: Promise<
                     href={productQuoteHref(c.id)}
                     className="mt-6 inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700"
                   >
-                    Request a quote for this family <ArrowRight size={14} aria-hidden />
+                    {t.quoteFamily} <ArrowRight size={14} className="rtl:-scale-x-100" aria-hidden />
                   </Link>
                 </article>
               ))}
@@ -119,20 +126,18 @@ export default async function ProductCategoryPage({ params }: { params: Promise<
 
         <div className="flex flex-col items-start justify-between gap-4 rounded-xl bg-navy-900 p-8 text-white sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-xl font-semibold">Ready to request a quotation?</h2>
-            <p className="mt-1 max-w-xl text-sm text-slate-300">
-              Tell us the items, sizes and quantities and our team will respond with a quotation.
-            </p>
+            <h2 className="text-xl font-semibold">{t.readyTitle}</h2>
+            <p className="mt-1 max-w-xl text-sm text-slate-300">{t.readyText}</p>
           </div>
           <Link href={categoryQuoteHref(category.slug)} className="btn-primary shrink-0">
-            Request a Quote
+            {tp.requestQuoteCap}
           </Link>
         </div>
       </div>
 
       <section className="border-t border-slate-200 bg-slate-50 py-14">
         <div className="container-x">
-          <h2 className="text-2xl font-semibold text-navy-800">Other product lines</h2>
+          <h2 className="text-2xl font-semibold text-navy-800">{t.otherLines}</h2>
           <div className="mt-6 grid gap-6 md:grid-cols-2">
             {others.map((c) => (
               <Link key={c.slug} href={`/products/${c.slug}`} className="card group flex gap-4 p-6 transition-shadow hover:shadow-lg">
