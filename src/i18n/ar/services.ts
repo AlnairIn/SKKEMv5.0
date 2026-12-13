@@ -4,8 +4,8 @@ import type { Service } from "@/lib/services";
 /** Arabic overlay of src/lib/services.ts, keyed by service slug. Arrays are merged by index, so keep the same order and length. */
 export const servicesAr: Record<string, DeepPartial<Service>> = {
   "ndt-inspection": {
-    name: "الفحص غير الإتلافي والتفتيش",
-    shortName: "NDT والتفتيش",
+    name: "الفحص و الاختبارات غير الاتلافية",
+    shortName: "الفحص و الاختبارات غير الاتلافيه ",
     tagline: "فحص غير إتلافي تقليدي ومتقدم، وتفتيش بواسطة طرف ثالث، وتدريب في الفحص غير الإتلافي للمنشآت الصناعية.",
     summary:
       "نركّز على التميز الفني بالاعتماد على خبراء صناعيين ومعدات حديثة. نفحص المنشآت والمعدات دون إتلافها، بدءًا من الطرق المعتمدة مثل MT وPT وUT وRT وصولًا إلى المسح المتقدم وفحص الأنابيب والتعرف الإيجابي على المواد، بدعم من التفتيش المستقل بواسطة طرف ثالث والتدريب في الفحص غير الإتلافي.",
